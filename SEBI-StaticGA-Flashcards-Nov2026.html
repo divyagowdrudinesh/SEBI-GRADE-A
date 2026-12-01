@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Static GA flashcards</title>
+<style>
+:root{
+  color-scheme:light;
+  --bg:#EEF1F5; --surface:#FFFFFF; --surface-2:#F5F7FA; --ink:#18233A; --muted:#5B6578; --line:#D5DBE5;
+  --fact:#2F4B7C; --trap:#7A3E9D; --concept:#0F766E; --changed:#D9480F;
+  --known:#2B8A3E; --learning:#A35F00; --star:#8A6A00; --focus:#2F6FEB; --on-solid:#FFFFFF;
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0F1522; --surface:#182133; --surface-2:#1E293D; --ink:#E7EBF2; --muted:#A3ACBE; --line:#2C3852;
+  --fact:#9DB8EA; --trap:#D1A3EC; --concept:#5ED0C2; --changed:#FF8A4C;
+  --known:#6CC77D; --learning:#F0B44C; --star:#E8C547; --focus:#7AA7FF; --on-solid:#0F1522;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--ink);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Helvetica Neue",Arial,sans-serif;
+  font-size:16px; line-height:1.5; -webkit-text-size-adjust:100%; overflow-x:hidden;
+}
+.wrap{max-width:640px;margin:0 auto;padding:16px 14px calc(28px + env(safe-area-inset-bottom,0px))}
+header h1{font-size:1.3rem;line-height:1.25;margin:0;font-weight:750;letter-spacing:-0.01em}
+header p{margin:4px 0 0;color:var(--muted);font-size:.875rem}
+.banner{margin:12px 0 0;padding:10px 12px;border:1px solid var(--learning);border-radius:10px;color:var(--ink);background:var(--surface);font-size:.875rem}
+.banner[hidden]{display:none}
+
+.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:14px 0}
+.stat{background:var(--surface);padding:8px 2px 6px;text-align:center;min-width:0}
+.stat b{display:block;font-size:1.05rem;font-variant-numeric:tabular-nums;line-height:1.3}
+.stat span{display:block;font-size:.7rem;color:var(--muted);line-height:1.25}
+.stat.k b{color:var(--known)} .stat.l b{color:var(--learning)}
+
+/* Filter bar: compact native selects + toggles (same layout as the Management deck), so the card sits right below. */
+.fbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-bottom:14px}
+.fbar select{
+  font:inherit;font-size:.9rem;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;
+  min-height:44px;padding:8px 10px;width:100%;min-width:0;cursor:pointer;
+}
+.fbar #topicSel{grid-column:1/-1}
+.fbar select.on{border-color:var(--fact);box-shadow:inset 0 0 0 1px var(--fact)}
+.ftog{grid-column:1/-1;display:flex;gap:8px}
+.ftog button{flex:1 1 auto;min-width:0;min-height:44px;font-size:.86rem;font-weight:600;padding:6px 8px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ftog button[aria-pressed="true"]{color:var(--surface);background:var(--ink);border-color:var(--ink)}
+.ftog button.fclear{flex:0 0 auto;padding:6px 12px;color:var(--changed);border-color:var(--changed)}
+.ftog button.fclear[hidden]{display:none}
+.fbar select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+
+.card{
+  --accent:var(--fact);
+  background:var(--surface);border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:12px;
+  padding:14px 16px 14px;min-height:min(52vh,460px);display:flex;flex-direction:column;cursor:pointer;
+  -webkit-tap-highlight-color:transparent;outline:none;user-select:text;
+}
+.card[data-type="trap"]{--accent:var(--trap)}
+.card[data-type="concept"]{--accent:var(--concept)}
+.card:focus-visible{box-shadow:0 0 0 3px var(--focus)}
+.card.empty{cursor:default;border-left-color:var(--line);justify-content:center;align-items:flex-start;gap:12px}
+.meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.badge{font-size:.74rem;font-weight:650;padding:2px 8px;border-radius:999px;border:1px solid currentColor;line-height:1.35;max-width:100%;overflow-wrap:anywhere}
+.b-type{color:var(--accent)}
+.b-star{color:var(--star)}
+.b-pyq{color:var(--muted);font-weight:550;border-radius:8px}
+.topic{font-size:.8rem;color:var(--muted);margin:8px 0 0;overflow-wrap:anywhere}
+.q{font-size:1.2rem;font-weight:650;line-height:1.42;margin:14px 0 0;overflow-wrap:anywhere}
+.hint{margin-top:auto;padding-top:18px;color:var(--muted);font-size:.85rem}
+.a{display:none;margin-top:16px;padding-top:14px;border-top:1px dashed var(--line)}
+.card.flipped .a{display:block}
+.card.flipped .hint{display:none}
+.ans{font-size:1.14rem;line-height:1.5;overflow-wrap:anywhere;white-space:pre-line}
+.ans strong{font-weight:800}
+.card[data-type="concept"] .ans{font-size:1.02rem;line-height:1.6}
+.note{margin-top:10px;font-size:.82rem;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
+.cfoot{display:flex;justify-content:space-between;gap:10px;margin-top:16px;font-size:.8rem;color:var(--muted);font-variant-numeric:tabular-nums}
+.cfoot .s-known{color:var(--known);font-weight:650}
+.cfoot .s-learning{color:var(--learning);font-weight:650}
+@media (prefers-reduced-motion:no-preference){
+  .card.flipped .a{animation:reveal .16s ease-out}
+  @keyframes reveal{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+}
+
+.controls{display:grid;gap:8px;margin-top:12px}
+.row{display:grid;gap:8px}
+.row.nav{grid-template-columns:1fr 1.35fr 1fr}
+.row.mark{grid-template-columns:1fr 1fr}
+.row.tools{grid-template-columns:repeat(4,minmax(0,1fr))}
+button{
+  font:inherit;min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);
+  font-weight:650;padding:8px 10px;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+}
+button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+.b-flip{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.b-known{background:var(--known);border-color:var(--known);color:var(--on-solid)}
+.b-learn{background:var(--surface);border:2px solid var(--learning);color:var(--learning)}
+.row.tools button{font-size:.82rem;font-weight:550;color:var(--muted);min-height:44px;padding:6px 4px}
+.kbd{display:none;margin:12px 0 0;font-size:.8rem;color:var(--muted)}
+@media (hover:hover) and (pointer:fine){.kbd{display:block}}
+@media (max-width:380px){
+  .row.tools{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .q{font-size:1.12rem}
+}
+.modal{position:fixed;inset:0;background:rgba(10,14,24,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.modal[hidden]{display:none}
+.mbox{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:18px;max-width:420px;width:100%}
+.mbox h2{font-size:1.1rem;margin:0 0 6px}
+.mbox p{margin:0 0 16px;color:var(--muted);font-size:.92rem}
+.b-danger{background:var(--changed);border-color:var(--changed);color:var(--on-solid)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Static GA: SEBI Gr A + RBI Gr B 2027</h1>
+    <p id="sub">Phase I General Awareness, static</p>
+    <p class="banner" id="banner" hidden>Progress can't be saved in this browser view, so your marks will reset when the page closes.</p>
+  </header>
+
+  <div class="stats" aria-live="polite">
+    <div class="stat"><b id="sTotal">0</b><span>In filter</span></div>
+    <div class="stat"><b id="sUnseen">0</b><span>Unseen</span></div>
+    <div class="stat l"><b id="sLearn">0</b><span>Still learning</span></div>
+    <div class="stat k"><b id="sKnown">0</b><span>Known</span></div>
+    <div class="stat"><b id="sPct">0%</b><span>Known</span></div>
+  </div>
+
+  <div class="fbar" id="filters">
+    <select id="topicSel" aria-label="Filter by topic"></select>
+    <select id="statusSel" aria-label="Filter by status">
+      <option value="all">All statuses</option>
+      <option value="unseen">Unseen</option>
+      <option value="learning">Still learning</option>
+      <option value="known">Known</option>
+      <option value="notknown">Not yet known</option>
+    </select>
+    <select id="typeSel" aria-label="Filter by card type">
+      <option value="all">All card types</option>
+      <option value="fact">Fact</option>
+      <option value="trap">Trap</option>
+      <option value="concept">Concept</option>
+    </select>
+    <div class="ftog">
+    <button type="button" id="fHi" aria-pressed="false">HIGH-YIELD</button>
+    <button type="button" id="fPyq" aria-pressed="false">PYQ</button>
+    <button type="button" class="fclear" id="fClear" hidden>Clear</button>
+    </div>
+  </div>
+
+  <main>
+    <div class="card" id="card" tabindex="0" role="button" aria-expanded="false"></div>
+  </main>
+
+  <div class="controls">
+    <div class="row nav">
+      <button type="button" id="bPrev">Prev</button>
+      <button type="button" class="b-flip" id="bFlip">Show answer</button>
+      <button type="button" id="bNext">Next</button>
+    </div>
+    <div class="row mark">
+      <button type="button" class="b-learn" id="bLearn">Still learning</button>
+      <button type="button" class="b-known" id="bKnown">Known</button>
+    </div>
+    <div class="row tools">
+      <button type="button" id="bShuffle">Shuffle</button>
+      <button type="button" id="bOrder">Reset order</button>
+      <button type="button" id="bReset">Reset progress</button>
+      <button type="button" id="bTheme">Dark theme</button>
+    </div>
+  </div>
+  <p class="kbd">Keyboard: left and right arrows to move, Space or Enter to flip, K for known, L for still learning.</p>
+</div>
+
+<div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-labelledby="mTitle">
+  <div class="mbox">
+    <h2 id="mTitle">Reset progress?</h2>
+    <p id="mText">This clears every Known and Still learning mark saved in this browser.</p>
+    <div class="row mark">
+      <button type="button" id="mCancel">Cancel</button>
+      <button type="button" class="b-danger" id="mOk">Reset progress</button>
+    </div>
+  </div>
+</div>
+
+<script type="application/json" id="cards-data">[{"id": "SG93fb516b", "section": "1 Environment", "topic": "Env - National parks", "type": "fact", "star": "hi", "front": "Ranthambore National Park is near which city?", "back": "**Sawai Madhopur**, Rajasthan", "pyq": "Asked: RBI Gr B 2021 Ph-I", "changed": false, "note": ""}, {"id": "SGdf7f24b4", "section": "1 Environment", "topic": "Env - National parks", "type": "fact", "star": "hi", "front": "India's first national park?", "back": "**Jim Corbett** (Uttarakhand), set up in 1936 as Hailey National Park", "pyq": "", "changed": false, "note": "Project Tiger was launched here in 1973."}, {"id": "SG36f7086e", "section": "1 Environment", "topic": "Env - National parks", "type": "fact", "star": "hi", "front": "Kaziranga National Park is famous for which animal?", "back": "**One-horned rhinoceros** (Assam)", "pyq": "", "changed": false, "note": "UNESCO World Heritage Site since 1985."}, {"id": "SGcad9f1de", "section": "1 Environment", "topic": "Env - National parks", "type": "fact", "star": "hi", "front": "India's first satellite-tagged Ganges softshell turtle was released in which park?", "back": "**Kaziranga National Park**, Assam (May 2026)", "pyq": "Asked: RBI Gr B 2026 Ph-I", "changed": false, "note": "Source: tribuneindia.com (PTI), 15 May 2026."}, {"id": "SG7e18423b", "section": "1 Environment", "topic": "Env - National parks", "type": "fact", "star": "hi", "front": "The only wild home of the Asiatic lion?", "back": "**Gir** (Gujarat)", "pyq": "", "changed": false, "note": ""}, {"id": "SG155c6574", "section": "1 Environment", "topic": "Env - National parks", "type": "fact", "star": "hi", "front": "India's only floating national park?", "back": "**Keibul Lamjao** on Loktak Lake (Manipur)", "pyq": "", "changed": false, "note": "Home of the sangai (brow-antlered deer)."}, {"id": "SG7778e790", "section": "1 Environment", "topic": "Env - National parks", "type": "fact", "star": "hi", "front": "India's largest national park?", "back": "**Hemis** (Ladakh)", "pyq": "", "changed": false, "note": "Known for the snow leopard."}, {"id": "SGb45c1c79", "section": "1 Environment", "topic": "Env - National parks", "type": "fact", "star": "md", "front": "Silent Valley National Park is known for which primate?", "back": "**Lion-tailed macaque** (Palakkad, Kerala)", "pyq": "", "changed": false, "note": ""}, {"id": "SGa1430b0e", "section": "1 Environment", "topic": "Env - National parks", "type": "fact", "star": "md", "front": "Eravikulam National Park protects which animal?", "back": "**Nilgiri tahr** (Kerala)", "pyq": "", "changed": false, "note": "Anamudi, South India's highest peak, lies inside it."}, {"id": "SGbb68e58e", "section": "1 Environment", "topic": "Env - National parks", "type": "fact", "star": "md", "front": "Dachigam National Park protects which deer?", "back": "**Hangul** (Kashmir stag), Jammu and Kashmir", "pyq": "", "changed": false, "note": ""}, {"id": "SGc54bbfa0", "section": "1 Environment", "topic": "Env - National parks", "type": "fact", "star": "md", "front": "Which park has all four big cats: tiger, leopard, snow leopard and clouded leopard?", "back": "**Namdapha** (Arunachal Pradesh)", "pyq": "", "changed": false, "note": ""}, {"id": "SGcea4c6d3", "section": "1 Environment", "topic": "Env - National parks", "type": "fact", "star": "hi", "front": "Where were cheetahs reintroduced in India in Sept 2022?", "back": "**Kuno National Park** (Madhya Pradesh), from Namibia", "pyq": "", "changed": false, "note": ""}, {"id": "SG947e2572", "section": "1 Environment", "topic": "Env - National parks", "type": "fact", "star": "md", "front": "Kanha National Park's signature species and mascot?", "back": "**Barasingha** (hard-ground swamp deer); mascot **Bhoorsingh** (Madhya Pradesh)", "pyq": "", "changed": false, "note": ""}, {"id": "SGc8aab524", "section": "1 Environment", "topic": "Env - National parks", "type": "fact", "star": "md", "front": "Desert National Park (Jaisalmer-Barmer) protects which bird?", "back": "**Great Indian Bustard** (Rajasthan)", "pyq": "", "changed": false, "note": ""}, {"id": "SG78c1ce63", "section": "1 Environment", "topic": "Env - National parks", "type": "fact", "star": "md", "front": "Which Himalayan national park became a UNESCO site in 2014?", "back": "**Great Himalayan National Park** (Kullu, Himachal Pradesh)", "pyq": "", "changed": false, "note": ""}, {"id": "SG0c92041a", "section": "1 Environment", "topic": "Env - National parks", "type": "fact", "star": "md", "front": "Valley of Flowers and Nanda Devi national parks are in which state?", "back": "**Uttarakhand** (one UNESCO site together)", "pyq": "", "changed": false, "note": ""}, {"id": "SG2adf9b43", "section": "1 Environment", "topic": "Env - National parks", "type": "fact", "star": "md", "front": "Manas National Park is in which state, and what is special about it?", "back": "**Assam**; it is a UNESCO site, tiger reserve, elephant reserve and biosphere reserve", "pyq": "", "changed": false, "note": ""}, {"id": "SG747cdd78", "section": "1 Environment", "topic": "Env - Tigers and elephants", "type": "fact", "star": "hi", "front": "Project Tiger: launch date and number of reserves at the start?", "back": "**1 April 1973**, with **9** tiger reserves", "pyq": "Asked: RBI Gr B 2023 Ph-I", "changed": false, "note": ""}, {"id": "SG8009a02d", "section": "1 Environment", "topic": "Env - Tigers and elephants", "type": "fact", "star": "hi", "front": "How many tiger reserves does India have?", "back": "**58** as of Nov 2026", "pyq": "Asked: RBI Gr B 2023 Ph-I", "changed": false, "note": "58th: Madhav (MP), March 2025. Source: newsonair.gov.in, 9 Mar 2025."}, {"id": "SGdd112571", "section": "1 Environment", "topic": "Env - Tigers and elephants", "type": "fact", "star": "hi", "front": "Which state has the most tiger reserves?", "back": "**Madhya Pradesh**, 9 as of Nov 2026", "pyq": "", "changed": false, "note": "Madhav became MP's 9th. Source: newsonair.gov.in, 9 Mar 2025."}, {"id": "SGe9731162", "section": "1 Environment", "topic": "Env - Tigers and elephants", "type": "fact", "star": "md", "front": "India's largest tiger reserve?", "back": "**Nagarjunsagar-Srisailam** (Andhra Pradesh-Telangana)", "pyq": "", "changed": false, "note": ""}, {"id": "SG922e2d73", "section": "1 Environment", "topic": "Env - Tigers and elephants", "type": "fact", "star": "hi", "front": "Which body runs Project Tiger, and under which law?", "back": "**National Tiger Conservation Authority (NTCA)**, set up in 2006 under the Wildlife (Protection) Act", "pyq": "", "changed": false, "note": "Chaired by the Union Environment Minister."}, {"id": "SGc11a97b5", "section": "1 Environment", "topic": "Env - Tigers and elephants", "type": "fact", "star": "hi", "front": "When was Project Elephant launched?", "back": "**1992**", "pyq": "", "changed": false, "note": "The elephant was declared National Heritage Animal in 2010."}, {"id": "SG1e9ded4c", "section": "1 Environment", "topic": "Env - Tigers and elephants", "type": "fact", "star": "hi", "front": "India's elephant count in the first DNA-based census, and the top state?", "back": "**22,446**; **Karnataka** first (6,013), Assam second", "pyq": "", "changed": false, "note": "SAIEE 2021-25, released Oct 2025; not comparable with older counts. Source: downtoearth.org.in, 15 Oct 2025."}, {"id": "SGe213a7fb", "section": "1 Environment", "topic": "Env - Ramsar and wetlands", "type": "fact", "star": "hi", "front": "When and where was the Ramsar Convention signed?", "back": "**2 February 1971**, **Ramsar, Iran**", "pyq": "Asked: RBI Gr B 2021 Ph-I", "changed": false, "note": "2 Feb is World Wetlands Day; 2021 was the 50th anniversary."}, {"id": "SGb064199c", "section": "1 Environment", "topic": "Env - Ramsar and wetlands", "type": "fact", "star": "hi", "front": "How many Ramsar sites does India have?", "back": "**103** as of Nov 2026", "pyq": "", "changed": false, "note": "Latest: Sukhna Lake (Chandigarh) and Sauj Jheel (Uttar Pradesh), Oct 2026. Source: newsonair.gov.in, 15 Oct 2026."}, {"id": "SG0d3eaa47", "section": "1 Environment", "topic": "Env - Ramsar and wetlands", "type": "fact", "star": "hi", "front": "India's first two Ramsar sites?", "back": "**Chilika Lake** (Odisha) and **Keoladeo National Park** (Rajasthan), 1981", "pyq": "", "changed": false, "note": ""}, {"id": "SGf7fc1e41", "section": "1 Environment", "topic": "Env - Ramsar and wetlands", "type": "fact", "star": "hi", "front": "Which state has the most Ramsar sites?", "back": "**Tamil Nadu**, 20", "pyq": "", "changed": false, "note": "As of Nov 2026. Source: Wikipedia list of Ramsar sites in India (compiled from ramsar.org), as of Aug 2026; the Oct 2026 additions were in Chandigarh and UP, so the lead holds. Secondary source: recheck on rsis.ramsar.org in March."}, {"id": "SG3fa8ae64", "section": "1 Environment", "topic": "Env - Ramsar and wetlands", "type": "fact", "star": "hi", "front": "India's largest Ramsar site?", "back": "**Sundarban Wetland** (West Bengal)", "pyq": "", "changed": false, "note": ""}, {"id": "SGc57cb17f", "section": "1 Environment", "topic": "Env - Ramsar and wetlands", "type": "trap", "star": "hi", "front": "Which Indian Ramsar sites are on the Montreux Record (sites under threat)?", "back": "**Keoladeo** (Rajasthan) and **Loktak** (Manipur). Chilika was removed in 2002", "pyq": "", "changed": false, "note": ""}, {"id": "SG49b21f83", "section": "1 Environment", "topic": "Env - Ramsar and wetlands", "type": "fact", "star": "hi", "front": "Tso Kar wetland (Rupshu plateau) is in which state or UT?", "back": "**Ladakh**", "pyq": "Asked: RBI Gr B 2021 Ph-I", "changed": false, "note": "High-altitude salt lake; a Ramsar site."}, {"id": "SG9a91ab83", "section": "1 Environment", "topic": "Env - Ramsar and wetlands", "type": "fact", "star": "md", "front": "Asia's largest brackish-water lagoon?", "back": "**Chilika Lake** (Odisha)", "pyq": "", "changed": false, "note": ""}, {"id": "SGb4ec3b8e", "section": "1 Environment", "topic": "Env - Ramsar and wetlands", "type": "fact", "star": "md", "front": "India's largest freshwater lake?", "back": "**Wular Lake** (Jammu and Kashmir)", "pyq": "", "changed": false, "note": ""}, {"id": "SG1a548f82", "section": "1 Environment", "topic": "Env - Ramsar and wetlands", "type": "fact", "star": "md", "front": "India's largest inland saline lake (a Ramsar site)?", "back": "**Sambhar Lake** (Rajasthan)", "pyq": "Asked: RBI Gr B 2026 Ph-I", "changed": false, "note": ""}, {"id": "SG8099572b", "section": "1 Environment", "topic": "Env - Ramsar and wetlands", "type": "fact", "star": "hi", "front": "Top three states or UTs by mangrove cover?", "back": "**West Bengal, Gujarat, Andaman and Nicobar Islands**", "pyq": "Asked: RBI Gr B 2023 Ph-I", "changed": false, "note": "India State of Forest Report (Forest Survey of India)."}, {"id": "SG9a3ed69f", "section": "1 Environment", "topic": "Env - Biosphere reserves", "type": "fact", "star": "hi", "front": "How many biosphere reserves does India have, and how many are on UNESCO's list?", "back": "**18** in India; **13** in UNESCO's World Network, as of Nov 2026", "pyq": "", "changed": false, "note": "13th: Cold Desert (Himachal Pradesh), Sept 2025. Source: newsonair.gov.in, 27 Sep 2025."}, {"id": "SG479d6272", "section": "1 Environment", "topic": "Env - Biosphere reserves", "type": "fact", "star": "hi", "front": "India's first biosphere reserve?", "back": "**Nilgiri** (1986)", "pyq": "", "changed": false, "note": "Also India's first on UNESCO's list (2000)."}, {"id": "SGa1168d89", "section": "1 Environment", "topic": "Env - Biosphere reserves", "type": "fact", "star": "md", "front": "India's largest biosphere reserve?", "back": "**Great Rann of Kutch** (Gujarat)", "pyq": "", "changed": false, "note": "Gulf of Mannar is the first marine biosphere reserve in South and South-East Asia."}, {"id": "SG7bd8546f", "section": "1 Environment", "topic": "Env - Biosphere reserves", "type": "fact", "star": "md", "front": "Which biosphere reserve was added to UNESCO's list in 2020?", "back": "**Panna** (Madhya Pradesh)", "pyq": "", "changed": false, "note": ""}, {"id": "SG7c806f55", "section": "1 Environment", "topic": "Env - Hotspots and IUCN", "type": "trap", "star": "hi", "front": "India's 4 biodiversity hotspots?", "back": "**Himalaya, Indo-Burma, Western Ghats and Sri Lanka, Sundaland** (Nicobar Islands)", "pyq": "Asked: RBI Gr B 2026 Ph-I", "changed": false, "note": "Sundaland is the one most often missed."}, {"id": "SG0eedaadd", "section": "1 Environment", "topic": "Env - Hotspots and IUCN", "type": "fact", "star": "md", "front": "How many biodiversity hotspots are there worldwide, and who coined the idea?", "back": "**36**; concept by **Norman Myers** (1988), list kept by Conservation International", "pyq": "", "changed": false, "note": ""}, {"id": "SG6a247f29", "section": "1 Environment", "topic": "Env - Hotspots and IUCN", "type": "concept", "star": "md", "front": "Two tests for a biodiversity hotspot?", "back": "At least **1,500 endemic vascular plant species**, and at least **70% of original habitat lost**", "pyq": "", "changed": false, "note": ""}, {"id": "SG48cf3c4d", "section": "1 Environment", "topic": "Env - Hotspots and IUCN", "type": "fact", "star": "hi", "front": "IUCN headquarters and founding year?", "back": "**Gland, Switzerland**; **1948**", "pyq": "", "changed": false, "note": ""}, {"id": "SG62c9344c", "section": "1 Environment", "topic": "Env - Hotspots and IUCN", "type": "trap", "star": "hi", "front": "Dodo, Spix's macaw, Himalayan tahr, Great Indian Bustard: which is Near Threatened?", "back": "**Himalayan tahr**. Dodo is Extinct, Spix's macaw Extinct in the Wild, Great Indian Bustard Critically Endangered", "pyq": "Asked: RBI Gr B 2026 Ph-I", "changed": false, "note": ""}, {"id": "SGbd9b21ed", "section": "1 Environment", "topic": "Env - Hotspots and IUCN", "type": "concept", "star": "md", "front": "IUCN Red List threatened categories, most to least severe?", "back": "**Critically Endangered, Endangered, Vulnerable**", "pyq": "", "changed": false, "note": "Above them: Extinct, Extinct in the Wild. Below: Near Threatened, Least Concern."}, {"id": "SG6ef7d24a", "section": "1 Environment", "topic": "Env - Conventions and bodies", "type": "fact", "star": "hi", "front": "Full form of UNCED, and what came out of it?", "back": "**UN Conference on Environment and Development** (Rio Earth Summit, 1992); it opened the **CBD** and **UNFCCC** for signature", "pyq": "Asked: RBI Gr B 2022 Ph-I", "changed": false, "note": ""}, {"id": "SG1080b652", "section": "1 Environment", "topic": "Env - Conventions and bodies", "type": "fact", "star": "hi", "front": "The BBNJ agreement is also called?", "back": "The **High Seas Treaty**", "pyq": "Asked: RBI Gr B 2024 Ph-I", "changed": false, "note": "Entered into force 17 Jan 2026. Source: oceans-and-fisheries.ec.europa.eu, 16 Jan 2026."}, {"id": "SG97f4dd9d", "section": "1 Environment", "topic": "Env - Conventions and bodies", "type": "fact", "star": "md", "front": "CITES was signed in which year and city?", "back": "**1973, Washington DC**", "pyq": "", "changed": false, "note": "It regulates trade in endangered species."}, {"id": "SGee0d681d", "section": "1 Environment", "topic": "Env - Conventions and bodies", "type": "fact", "star": "md", "front": "Montreal Protocol (1987) and Kigali Amendment (2016) target?", "back": "Montreal: **ozone-depleting substances**. Kigali: **HFCs**", "pyq": "", "changed": false, "note": ""}, {"id": "SGa9de67b0", "section": "1 Environment", "topic": "Env - Conventions and bodies", "type": "fact", "star": "md", "front": "Kyoto Protocol and Paris Agreement: years?", "back": "**Kyoto 1997**; **Paris 2015** (COP21)", "pyq": "", "changed": false, "note": ""}, {"id": "SGaa334eb2", "section": "1 Environment", "topic": "Env - Conventions and bodies", "type": "fact", "star": "md", "front": "Turkiye hosts COP31 (2026). Which country leads its negotiations?", "back": "**Australia** (President of Negotiations)", "pyq": "", "changed": false, "note": "Host city Antalya is in your Jun 2026 GA deck. Source: pm.gov.au, COP to be hosted by Turkiye with Australia leading negotiations."}, {"id": "SGe1804a1e", "section": "1 Environment", "topic": "Env - Conventions and bodies", "type": "fact", "star": "md", "front": "UNEP headquarters?", "back": "**Nairobi**, Kenya (set up after the 1972 Stockholm conference)", "pyq": "", "changed": false, "note": ""}, {"id": "SGc537b7f8", "section": "1 Environment", "topic": "Env - Conventions and bodies", "type": "fact", "star": "md", "front": "Who publishes the State of the World's Forests (SOFO) and holds the World Forestry Congress?", "back": "**FAO** (Rome)", "pyq": "Asked: RBI Gr B 2022 Ph-I", "changed": false, "note": "The Congress is held about every six years."}, {"id": "SG12c377f7", "section": "1 Environment", "topic": "Env - Conventions and bodies", "type": "fact", "star": "md", "front": "Which Indian law set up the National Green Tribunal?", "back": "**NGT Act, 2010**", "pyq": "", "changed": false, "note": "Wildlife (Protection) Act 1972; Environment (Protection) Act 1986; Biological Diversity Act 2002."}, {"id": "SGd6d9c54d", "section": "2 Indian geography", "topic": "Geo - River origins", "type": "fact", "star": "hi", "front": "Where does the Bhagirathi (the Ganga's source stream) rise?", "back": "**Gangotri glacier (Gaumukh)**, Uttarakhand", "pyq": "", "changed": false, "note": "It meets the Alaknanda at Devprayag; from there the river is called the Ganga."}, {"id": "SG44c01b2c", "section": "2 Indian geography", "topic": "Geo - River origins", "type": "fact", "star": "md", "front": "Where does the Alaknanda rise?", "back": "**Satopanth glacier**, Uttarakhand", "pyq": "", "changed": false, "note": "Panch Prayag on it: Vishnuprayag, Nandprayag, Karnaprayag, Rudraprayag, Devprayag."}, {"id": "SGefae6459", "section": "2 Indian geography", "topic": "Geo - River origins", "type": "fact", "star": "hi", "front": "Where does the Yamuna rise, and where does it join the Ganga?", "back": "Rises at **Yamunotri glacier**; joins the Ganga at **Prayagraj**", "pyq": "", "changed": false, "note": ""}, {"id": "SGc4a55a54", "section": "2 Indian geography", "topic": "Geo - River origins", "type": "fact", "star": "hi", "front": "Where does the Brahmaputra rise, and what is it called in Tibet and Arunachal?", "back": "**Chemayungdung (Angsi) glacier** near Mansarovar, Tibet; **Yarlung Tsangpo** in Tibet, **Siang/Dihang** in Arunachal", "pyq": "", "changed": false, "note": "In Bangladesh it becomes the Jamuna."}, {"id": "SG000c224d", "section": "2 Indian geography", "topic": "Geo - River origins", "type": "fact", "star": "md", "front": "Where does the Indus rise, and where does it enter India?", "back": "Near **Lake Mansarovar**, Tibet; enters India in **Ladakh**", "pyq": "", "changed": false, "note": "Tributaries: Jhelum, Chenab, Ravi, Beas, Sutlej."}, {"id": "SG2ff58ec9", "section": "2 Indian geography", "topic": "Geo - River origins", "type": "fact", "star": "hi", "front": "Where does the Sutlej rise, and by which pass does it enter India?", "back": "**Rakas Tal** near Mansarovar; enters India at **Shipki La** (Himachal Pradesh)", "pyq": "", "changed": false, "note": ""}, {"id": "SG73be71de", "section": "2 Indian geography", "topic": "Geo - River origins", "type": "fact", "star": "hi", "front": "Where does the Narmada rise, and which way does it flow?", "back": "**Amarkantak** (Madhya Pradesh); flows **west** through a rift valley into the Gulf of Khambhat", "pyq": "", "changed": false, "note": "The Son also rises at Amarkantak but flows north-east."}, {"id": "SG56ce81f3", "section": "2 Indian geography", "topic": "Geo - River origins", "type": "fact", "star": "md", "front": "Where does the Tapi rise?", "back": "**Multai**, Betul district, Madhya Pradesh", "pyq": "", "changed": false, "note": "West-flowing, ends in the Gulf of Khambhat at Surat."}, {"id": "SG48c604a0", "section": "2 Indian geography", "topic": "Geo - River origins", "type": "fact", "star": "hi", "front": "Where does the Godavari rise, and what is it called?", "back": "**Trimbakeshwar**, Nashik (Maharashtra); the **Dakshin Ganga**, longest peninsular river", "pyq": "", "changed": false, "note": ""}, {"id": "SGcaddfcf7", "section": "2 Indian geography", "topic": "Geo - River origins", "type": "fact", "star": "md", "front": "Where does the Krishna rise?", "back": "**Mahabaleshwar**, Maharashtra", "pyq": "", "changed": false, "note": "Main tributaries: Tungabhadra, Bhima, Koyna."}, {"id": "SGfacc829a", "section": "2 Indian geography", "topic": "Geo - River origins", "type": "fact", "star": "hi", "front": "Where does the Kaveri rise?", "back": "**Talakaveri**, Brahmagiri hills, Kodagu (Karnataka)", "pyq": "", "changed": false, "note": ""}, {"id": "SGd88135b4", "section": "2 Indian geography", "topic": "Geo - River origins", "type": "fact", "star": "md", "front": "Where does the Mahanadi rise?", "back": "**Sihawa**, Dhamtari district, Chhattisgarh", "pyq": "", "changed": false, "note": ""}, {"id": "SGdd0f7a35", "section": "2 Indian geography", "topic": "Geo - River origins", "type": "trap", "star": "hi", "front": "Where does the Luni rise and end? Does it reach the sea?", "back": "Rises in the **Aravallis** near Ajmer (Pushkar valley) and ends in the **Rann of Kutch**; it does not reach the open sea", "pyq": "Asked: RBI Gr B 2026 Ph-I", "changed": false, "note": "Water turns saline below Balotra. An inland drainage river of the Thar."}, {"id": "SG47f5c8a0", "section": "2 Indian geography", "topic": "Geo - River origins", "type": "fact", "star": "md", "front": "Which rivers are the 'Sorrow of Bihar' and the 'Sorrow of Bengal'?", "back": "**Kosi** (Bihar); **Damodar** (Bengal)", "pyq": "", "changed": false, "note": ""}, {"id": "SG4cd569be", "section": "2 Indian geography", "topic": "Geo - Dams and rivers", "type": "fact", "star": "hi", "front": "Tehri Dam is on which river?", "back": "**Bhagirathi** (Uttarakhand)", "pyq": "Asked: RBI Gr B 2026 Ph-I", "changed": false, "note": "India's tallest dam."}, {"id": "SG014115ff", "section": "2 Indian geography", "topic": "Geo - Dams and rivers", "type": "fact", "star": "hi", "front": "Hirakud Dam is on which river?", "back": "**Mahanadi** (Odisha)", "pyq": "Asked: RBI Gr B 2026 Ph-I", "changed": false, "note": "Among the world's longest earthen dams."}, {"id": "SG964abd6e", "section": "2 Indian geography", "topic": "Geo - Dams and rivers", "type": "fact", "star": "hi", "front": "Bhakra Nangal Dam is on which river?", "back": "**Sutlej** (Bhakra in Himachal Pradesh, Nangal in Punjab)", "pyq": "Asked: RBI Gr B 2026 Ph-I", "changed": false, "note": "Reservoir: Gobind Sagar."}, {"id": "SG574d15b7", "section": "2 Indian geography", "topic": "Geo - Dams and rivers", "type": "fact", "star": "hi", "front": "Sardar Sarovar Dam is on which river?", "back": "**Narmada** (Gujarat)", "pyq": "", "changed": false, "note": "Indira Sagar (MP) and Omkareshwar are also on the Narmada."}, {"id": "SG43533695", "section": "2 Indian geography", "topic": "Geo - Dams and rivers", "type": "fact", "star": "hi", "front": "Nagarjuna Sagar and Srisailam dams are on which river?", "back": "**Krishna** (Telangana-Andhra Pradesh)", "pyq": "", "changed": false, "note": "Almatti (Karnataka) is also on the Krishna."}, {"id": "SG08baee4f", "section": "2 Indian geography", "topic": "Geo - Dams and rivers", "type": "fact", "star": "md", "front": "Tungabhadra Dam stands near which town?", "back": "**Hosapete (Hospet)**, Karnataka, on the Tungabhadra", "pyq": "", "changed": false, "note": ""}, {"id": "SGddf5bc13", "section": "2 Indian geography", "topic": "Geo - Dams and rivers", "type": "fact", "star": "hi", "front": "Krishna Raja Sagar (KRS) and Mettur dams are on which river?", "back": "**Kaveri** (KRS in Karnataka, Mettur in Tamil Nadu)", "pyq": "", "changed": false, "note": ""}, {"id": "SG40584e0c", "section": "2 Indian geography", "topic": "Geo - Dams and rivers", "type": "fact", "star": "md", "front": "Idukki and Mullaperiyar dams are on which river?", "back": "**Periyar** (Kerala)", "pyq": "", "changed": false, "note": "Mullaperiyar is in Kerala but operated by Tamil Nadu."}, {"id": "SG218faa40", "section": "2 Indian geography", "topic": "Geo - Dams and rivers", "type": "fact", "star": "md", "front": "Koyna Dam is in which state?", "back": "**Maharashtra**, on the Koyna (a Krishna tributary)", "pyq": "", "changed": false, "note": ""}, {"id": "SG99bec80f", "section": "2 Indian geography", "topic": "Geo - Dams and rivers", "type": "fact", "star": "md", "front": "Gandhi Sagar and Rana Pratap Sagar dams are on which river?", "back": "**Chambal** (Gandhi Sagar in MP, Rana Pratap Sagar in Rajasthan)", "pyq": "", "changed": false, "note": ""}, {"id": "SG17fb744a", "section": "2 Indian geography", "topic": "Geo - Dams and rivers", "type": "fact", "star": "md", "front": "Rihand Dam (Govind Ballabh Pant Sagar) is in which state?", "back": "**Uttar Pradesh**, on the Rihand", "pyq": "", "changed": false, "note": ""}, {"id": "SG34bdcd3b", "section": "2 Indian geography", "topic": "Geo - Dams and rivers", "type": "fact", "star": "md", "front": "Ukai Dam is on which river?", "back": "**Tapi** (Gujarat)", "pyq": "", "changed": false, "note": ""}, {"id": "SG254d536d", "section": "2 Indian geography", "topic": "Geo - Dams and rivers", "type": "fact", "star": "md", "front": "Salal and Baglihar projects are on which river?", "back": "**Chenab** (Jammu and Kashmir)", "pyq": "", "changed": false, "note": ""}, {"id": "SG6f015c6f", "section": "2 Indian geography", "topic": "Geo - Dams and rivers", "type": "fact", "star": "md", "front": "Pong Dam is on which river?", "back": "**Beas** (Himachal Pradesh)", "pyq": "", "changed": false, "note": ""}, {"id": "SG25323e27", "section": "2 Indian geography", "topic": "Geo - Dams and rivers", "type": "fact", "star": "md", "front": "Polavaram project is on which river?", "back": "**Godavari** (Andhra Pradesh)", "pyq": "", "changed": false, "note": ""}, {"id": "SG0020e94a", "section": "2 Indian geography", "topic": "Geo - Dams and rivers", "type": "fact", "star": "md", "front": "Farakka Barrage is on which river?", "back": "**Ganga** (West Bengal)", "pyq": "", "changed": false, "note": "Diverts water to the Hooghly."}, {"id": "SG0d199414", "section": "2 Indian geography", "topic": "Geo - Ranges, peaks and passes", "type": "fact", "star": "hi", "front": "Highest peak of the Aravalli Range?", "back": "**Guru Shikhar**, Mount Abu (Rajasthan)", "pyq": "Asked: RBI Gr B 2026 Ph-I", "changed": false, "note": "The Aravallis are India's oldest fold mountains."}, {"id": "SG1390ba3b", "section": "2 Indian geography", "topic": "Geo - Ranges, peaks and passes", "type": "fact", "star": "hi", "front": "Highest peak in South India?", "back": "**Anamudi** (Anaimalai hills, Kerala)", "pyq": "Asked: RBI Gr B 2025 Ph-I", "changed": false, "note": "It lies in Eravikulam National Park."}, {"id": "SG4be292a6", "section": "2 Indian geography", "topic": "Geo - Ranges, peaks and passes", "type": "trap", "star": "hi", "front": "Anamudi, Kamet, Kangchenjunga, Nanda Devi, Everest: which is not in India?", "back": "**Mount Everest** (Nepal-China border)", "pyq": "Asked: RBI Gr B 2025 Ph-I", "changed": false, "note": ""}, {"id": "SG7bd6d680", "section": "2 Indian geography", "topic": "Geo - Ranges, peaks and passes", "type": "trap", "star": "hi", "front": "Highest peak within India, and highest lying wholly in India?", "back": "**Kangchenjunga** (Sikkim, shared with Nepal); **Nanda Devi** (Uttarakhand) is the highest wholly inside India", "pyq": "", "changed": false, "note": "K2 lies in Indian-claimed territory under Pakistan's control."}, {"id": "SG759e080f", "section": "2 Indian geography", "topic": "Geo - Ranges, peaks and passes", "type": "fact", "star": "md", "front": "Highest peak of the Nilgiris?", "back": "**Doddabetta** (Tamil Nadu)", "pyq": "", "changed": false, "note": ""}, {"id": "SG597f4c42", "section": "2 Indian geography", "topic": "Geo - Ranges, peaks and passes", "type": "fact", "star": "md", "front": "Highest peak of the Satpura Range?", "back": "**Dhupgarh**, near Pachmarhi (MP)", "pyq": "", "changed": false, "note": ""}, {"id": "SG06d54104", "section": "2 Indian geography", "topic": "Geo - Ranges, peaks and passes", "type": "fact", "star": "hi", "front": "The Atal Tunnel connects which two places?", "back": "**Manali with Lahaul-Spiti**, on the **Manali-Leh** highway, under the Rohtang Pass (Himachal Pradesh)", "pyq": "Asked: RBI Gr B 2021 Ph-I", "changed": false, "note": "In the exam the answer option was Manali-Leh. Opened Oct 2020; longest highway tunnel above 10,000 ft."}, {"id": "SGf96e89ac", "section": "2 Indian geography", "topic": "Geo - Ranges, peaks and passes", "type": "fact", "star": "md", "front": "Zoji La pass links which places?", "back": "**Srinagar and Leh** (Kashmir valley to Ladakh)", "pyq": "", "changed": false, "note": ""}, {"id": "SG435129d2", "section": "2 Indian geography", "topic": "Geo - Ranges, peaks and passes", "type": "fact", "star": "md", "front": "Nathu La pass connects Sikkim with?", "back": "**Tibet (China)**", "pyq": "", "changed": false, "note": ""}, {"id": "SG6c39e273", "section": "2 Indian geography", "topic": "Geo - Ranges, peaks and passes", "type": "fact", "star": "md", "front": "Which gap links Kerala and Tamil Nadu through the Western Ghats?", "back": "**Palghat (Palakkad) Gap**", "pyq": "", "changed": false, "note": ""}, {"id": "SGdbba3290", "section": "2 Indian geography", "topic": "Geo - Mines and minerals", "type": "trap", "star": "hi", "front": "India's only working diamond mine?", "back": "**Majhgawan, Panna** (Madhya Pradesh), run by **NMDC**", "pyq": "Asked: RBI Gr B 2026 Ph-I", "changed": false, "note": "Foreign decoys: Argyle (Australia), Jwaneng and Orapa (Botswana), Mir (Russia)."}, {"id": "SG71c54de7", "section": "2 Indian geography", "topic": "Geo - Mines and minerals", "type": "fact", "star": "hi", "front": "India's main working gold mine?", "back": "**Hutti** (Karnataka), Hutti Gold Mines Ltd", "pyq": "", "changed": false, "note": "Kolar Gold Fields (also Karnataka) closed in 2001."}, {"id": "SG3bae3159", "section": "2 Indian geography", "topic": "Geo - Mines and minerals", "type": "fact", "star": "hi", "front": "Singareni Collieries (SCCL) is owned by GoI and which state, in what ratio?", "back": "**Telangana 51 : Government of India 49**", "pyq": "Asked: RBI Gr B 2022 Ph-I", "changed": false, "note": ""}, {"id": "SG7abe37e4", "section": "2 Indian geography", "topic": "Geo - Mines and minerals", "type": "fact", "star": "hi", "front": "India's largest coking-coal field?", "back": "**Jharia** (Jharkhand)", "pyq": "", "changed": false, "note": "Raniganj (West Bengal) is the oldest coalfield."}, {"id": "SG4a020f14", "section": "2 Indian geography", "topic": "Geo - Mines and minerals", "type": "fact", "star": "hi", "front": "Where is India's oldest uranium mine?", "back": "**Jaduguda** (Jharkhand), run by UCIL", "pyq": "", "changed": false, "note": "Tummalapalle (Andhra Pradesh) holds large reserves."}, {"id": "SG9787ece0", "section": "2 Indian geography", "topic": "Geo - Mines and minerals", "type": "fact", "star": "md", "front": "Bailadila is famous for which mineral?", "back": "**Iron ore** (Dantewada, Chhattisgarh)", "pyq": "", "changed": false, "note": "Kudremukh (Karnataka) is another iron-ore belt."}, {"id": "SG312ff02d", "section": "2 Indian geography", "topic": "Geo - Mines and minerals", "type": "fact", "star": "md", "front": "Khetri and Malanjkhand are known for?", "back": "**Copper** (Khetri in Rajasthan, Malanjkhand in MP)", "pyq": "", "changed": false, "note": ""}, {"id": "SG498e5054", "section": "2 Indian geography", "topic": "Geo - Mines and minerals", "type": "fact", "star": "md", "front": "Zawar and Rampura Agucha mines produce?", "back": "**Zinc-lead** (Rajasthan)", "pyq": "", "changed": false, "note": ""}, {"id": "SG64deeaac", "section": "2 Indian geography", "topic": "Geo - Mines and minerals", "type": "fact", "star": "md", "front": "Where was India's first oil refinery set up?", "back": "**Digboi** (Assam), 1901", "pyq": "", "changed": false, "note": ""}, {"id": "SG2bbc476b", "section": "2 Indian geography", "topic": "Geo - Mines and minerals", "type": "fact", "star": "md", "front": "India's first geo-park was approved at Lamheta in which state?", "back": "**Madhya Pradesh** (Jabalpur district)", "pyq": "Asked: RBI Gr B 2022 Ph-I", "changed": false, "note": "Approved by the Geological Survey of India."}, {"id": "SG687573c6", "section": "2 Indian geography", "topic": "Geo - Power plants and energy", "type": "fact", "star": "hi", "front": "India's first nuclear power station?", "back": "**Tarapur** (Maharashtra), 1969", "pyq": "", "changed": false, "note": ""}, {"id": "SG5b3f8e0d", "section": "2 Indian geography", "topic": "Geo - Power plants and energy", "type": "fact", "star": "hi", "front": "Kudankulam nuclear plant: state and partner country?", "back": "**Tamil Nadu**; built with **Russia** (VVER reactors)", "pyq": "", "changed": false, "note": "India's largest nuclear plant."}, {"id": "SG88a6cf03", "section": "2 Indian geography", "topic": "Geo - Power plants and energy", "type": "fact", "star": "md", "front": "Rawatbhata nuclear plant is in which state?", "back": "**Rajasthan**", "pyq": "", "changed": false, "note": ""}, {"id": "SG676c3595", "section": "2 Indian geography", "topic": "Geo - Power plants and energy", "type": "fact", "star": "md", "front": "Kaiga nuclear plant is in which state?", "back": "**Karnataka**", "pyq": "", "changed": false, "note": ""}, {"id": "SG4bebb296", "section": "2 Indian geography", "topic": "Geo - Power plants and energy", "type": "fact", "star": "md", "front": "Kakrapar nuclear plant is in which state?", "back": "**Gujarat**", "pyq": "", "changed": false, "note": ""}, {"id": "SGcc0f2804", "section": "2 Indian geography", "topic": "Geo - Power plants and energy", "type": "fact", "star": "md", "front": "Narora nuclear plant is in which state?", "back": "**Uttar Pradesh**", "pyq": "", "changed": false, "note": ""}, {"id": "SG631bf8bc", "section": "2 Indian geography", "topic": "Geo - Power plants and energy", "type": "fact", "star": "hi", "front": "India's three Phase-1 Strategic Petroleum Reserves?", "back": "**Visakhapatnam, Mangaluru, Padur**", "pyq": "Asked: RBI Gr B 2023 Ph-I", "changed": false, "note": "Run by ISPRL. Padur is in Udupi, Karnataka."}, {"id": "SGa908151a", "section": "2 Indian geography", "topic": "Geo - Power plants and energy", "type": "fact", "star": "md", "front": "India's largest solar park?", "back": "**Bhadla Solar Park** (Jodhpur, Rajasthan)", "pyq": "", "changed": false, "note": ""}, {"id": "SGe4c4c7e6", "section": "2 Indian geography", "topic": "Geo - Agriculture, ports and climate", "type": "concept", "star": "hi", "front": "Kharif vs rabi: sowing season and typical crops?", "back": "**Kharif**: sown with the monsoon (Jun-Jul), e.g. rice, maize, cotton, bajra, soybean. **Rabi**: sown Oct-Dec, e.g. wheat, mustard, gram, barley", "pyq": "", "changed": false, "note": ""}, {"id": "SG77b6ed38", "section": "2 Indian geography", "topic": "Geo - Agriculture, ports and climate", "type": "trap", "star": "hi", "front": "Cluster bean, berseem (Egyptian clover), oat, lucerne: which is the kharif forage crop?", "back": "**Cluster bean (guar)**. Berseem, oat and lucerne are rabi fodder crops", "pyq": "Asked: RBI Gr B 2025 Ph-I", "changed": false, "note": ""}, {"id": "SGc5392610", "section": "2 Indian geography", "topic": "Geo - Agriculture, ports and climate", "type": "fact", "star": "hi", "front": "Paradeep Port (home of IFFCO's big DAP plant) is in which state?", "back": "**Odisha**", "pyq": "Asked: SEBI 2025 Ph-I", "changed": false, "note": ""}, {"id": "SG4c838b12", "section": "2 Indian geography", "topic": "Geo - Agriculture, ports and climate", "type": "fact", "star": "md", "front": "India's first deep-water transshipment port?", "back": "**Vizhinjam** (Thiruvananthapuram, Kerala)", "pyq": "", "changed": false, "note": ""}, {"id": "SGbc965af9", "section": "2 Indian geography", "topic": "Geo - Agriculture, ports and climate", "type": "concept", "star": "hi", "front": "Which ocean events weaken or strengthen India's south-west monsoon?", "back": "**El Nino weakens** it; **La Nina** and a **positive Indian Ocean Dipole strengthen** it", "pyq": "Asked: RBI Gr B 2024 Ph-I", "changed": false, "note": ""}, {"id": "SG242e6ac8", "section": "2 Indian geography", "topic": "Geo - Agriculture, ports and climate", "type": "fact", "star": "md", "front": "India's first underwater road-cum-rail tunnel will be under which river, in which state?", "back": "Under the **Brahmaputra** in **Assam** (Gohpur-Numaligarh)", "pyq": "Asked: RBI Gr B 2026 Ph-I", "changed": false, "note": "Approved by the Cabinet Committee on Economic Affairs in Feb 2026. Source: newsonair.gov.in, 15 Feb 2026."}, {"id": "SGb2330d82", "section": "2 Indian geography", "topic": "Geo - Agriculture, ports and climate", "type": "fact", "star": "md", "front": "How many states does the Tropic of Cancer cross?", "back": "**8**: Gujarat, Rajasthan, MP, Chhattisgarh, Jharkhand, West Bengal, Tripura, Mizoram", "pyq": "", "changed": false, "note": ""}, {"id": "SG4051e8f2", "section": "2 Indian geography", "topic": "Geo - Agriculture, ports and climate", "type": "fact", "star": "md", "front": "Indian Standard Time is set on which meridian, passing near which town?", "back": "**82.5 degrees E**, near **Mirzapur** (UP)", "pyq": "", "changed": false, "note": ""}, {"id": "SG26ccf525", "section": "3 Polity", "topic": "Polity - Making of the Constitution", "type": "fact", "star": "hi", "front": "When was the Constitution adopted, and when did it come into force?", "back": "Adopted **26 Nov 1949** (Constitution Day); in force **26 Jan 1950**", "pyq": "", "changed": false, "note": ""}, {"id": "SG2e1d1d44", "section": "3 Polity", "topic": "Polity - Making of the Constitution", "type": "fact", "star": "md", "front": "Who moved the Objectives Resolution, and when?", "back": "**Jawaharlal Nehru**, 13 Dec 1946", "pyq": "", "changed": false, "note": "It became the basis of the Preamble."}, {"id": "SG8a8d38a0", "section": "3 Polity", "topic": "Polity - Making of the Constitution", "type": "fact", "star": "hi", "front": "Which words did the 42nd Amendment (1976) add to the Preamble?", "back": "**Socialist, Secular** and **Integrity**", "pyq": "", "changed": false, "note": ""}, {"id": "SG2dd1905a", "section": "3 Polity", "topic": "Polity - Making of the Constitution", "type": "fact", "star": "hi", "front": "Directive Principles were borrowed from which country?", "back": "**Ireland**", "pyq": "", "changed": false, "note": ""}, {"id": "SGc393f539", "section": "3 Polity", "topic": "Polity - Making of the Constitution", "type": "fact", "star": "hi", "front": "Fundamental Duties were borrowed from which country?", "back": "**USSR**", "pyq": "", "changed": false, "note": ""}, {"id": "SG5f6d4a93", "section": "3 Polity", "topic": "Polity - Making of the Constitution", "type": "fact", "star": "hi", "front": "The Concurrent List was borrowed from which country?", "back": "**Australia**", "pyq": "", "changed": false, "note": ""}, {"id": "SG2fd6b22e", "section": "3 Polity", "topic": "Polity - Making of the Constitution", "type": "fact", "star": "md", "front": "Suspension of Fundamental Rights during an emergency was borrowed from?", "back": "**Germany (Weimar Constitution)**", "pyq": "", "changed": false, "note": ""}, {"id": "SGdd826ed5", "section": "3 Polity", "topic": "Polity - Making of the Constitution", "type": "fact", "star": "md", "front": "A federation with a strong Centre was borrowed from which country?", "back": "**Canada**", "pyq": "", "changed": false, "note": ""}, {"id": "SG209dc1e5", "section": "3 Polity", "topic": "Polity - Making of the Constitution", "type": "fact", "star": "md", "front": "The procedure for amending the Constitution was borrowed from?", "back": "**South Africa**", "pyq": "", "changed": false, "note": ""}, {"id": "SG2d604b91", "section": "3 Polity", "topic": "Polity - Fundamental Rights", "type": "fact", "star": "hi", "front": "Fundamental Rights sit in which Part and Articles?", "back": "**Part III, Articles 12-35**", "pyq": "", "changed": false, "note": "Taken from the US Bill of Rights."}, {"id": "SGd6ccea76", "section": "3 Polity", "topic": "Polity - Fundamental Rights", "type": "trap", "star": "hi", "front": "Which right was removed from the Fundamental Rights, by which amendment, and where is it now?", "back": "**Right to property**, by the **44th Amendment (1978)**; now a legal right under **Art. 300A**", "pyq": "", "changed": false, "note": ""}, {"id": "SG027ccf1a", "section": "3 Polity", "topic": "Polity - Fundamental Rights", "type": "trap", "star": "hi", "front": "Protection of wildlife, RTI, protecting public property, free legal aid, scientific temper: which is a Fundamental Right?", "back": "**Right to Information**, read by courts into **Art. 19(1)(a)** (free speech). Wildlife, public property and scientific temper are Fundamental Duties; free legal aid (Art. 39A) is a DPSP", "pyq": "Asked: RBI Gr B 2026 Ph-I", "changed": false, "note": "RTI is also a statutory right under the RTI Act, 2005."}, {"id": "SG52ee4e11", "section": "3 Polity", "topic": "Polity - Fundamental Rights", "type": "fact", "star": "hi", "front": "Art. 14 guarantees?", "back": "**Equality before law** and equal protection of laws", "pyq": "", "changed": false, "note": ""}, {"id": "SG3446392f", "section": "3 Polity", "topic": "Polity - Fundamental Rights", "type": "fact", "star": "hi", "front": "Art. 15 bars discrimination on which grounds?", "back": "**Religion, race, caste, sex, place of birth**", "pyq": "", "changed": false, "note": ""}, {"id": "SGd7590456", "section": "3 Polity", "topic": "Polity - Fundamental Rights", "type": "fact", "star": "md", "front": "Art. 16 guarantees?", "back": "**Equal opportunity in public employment**", "pyq": "", "changed": false, "note": ""}, {"id": "SG4716fdb9", "section": "3 Polity", "topic": "Polity - Fundamental Rights", "type": "fact", "star": "hi", "front": "Art. 17 does what?", "back": "**Abolishes untouchability**", "pyq": "", "changed": false, "note": ""}, {"id": "SG7d674a10", "section": "3 Polity", "topic": "Polity - Fundamental Rights", "type": "fact", "star": "hi", "front": "Which Article holds the six freedoms (speech, assembly, association, movement, residence, profession)?", "back": "**Art. 19**", "pyq": "", "changed": false, "note": ""}, {"id": "SGe84c3f28", "section": "3 Polity", "topic": "Polity - Fundamental Rights", "type": "fact", "star": "hi", "front": "Art. 21 protects?", "back": "**Life and personal liberty**", "pyq": "", "changed": false, "note": ""}, {"id": "SG09024dd4", "section": "3 Polity", "topic": "Polity - Fundamental Rights", "type": "fact", "star": "hi", "front": "Art. 21A: what right, and which amendment added it?", "back": "**Free and compulsory education for ages 6-14**; **86th Amendment (2002)**", "pyq": "", "changed": false, "note": ""}, {"id": "SG151b926e", "section": "3 Polity", "topic": "Polity - Fundamental Rights", "type": "fact", "star": "md", "front": "Art. 23 bans?", "back": "**Human trafficking and forced labour**", "pyq": "", "changed": false, "note": ""}, {"id": "SG612173a6", "section": "3 Polity", "topic": "Polity - Fundamental Rights", "type": "fact", "star": "md", "front": "Art. 24 bans?", "back": "**Employing children under 14** in factories, mines and hazardous work", "pyq": "", "changed": false, "note": ""}, {"id": "SGfca6bc1f", "section": "3 Polity", "topic": "Polity - Fundamental Rights", "type": "fact", "star": "md", "front": "Freedom of religion: which Articles?", "back": "**Arts. 25-28**", "pyq": "", "changed": false, "note": ""}, {"id": "SG648243dd", "section": "3 Polity", "topic": "Polity - Fundamental Rights", "type": "fact", "star": "md", "front": "Cultural and educational rights of minorities: which Articles?", "back": "**Arts. 29-30**", "pyq": "", "changed": false, "note": ""}, {"id": "SG99862814", "section": "3 Polity", "topic": "Polity - Fundamental Rights", "type": "fact", "star": "hi", "front": "Which Article did Ambedkar call the 'heart and soul' of the Constitution?", "back": "**Art. 32**, right to constitutional remedies (move the Supreme Court)", "pyq": "", "changed": false, "note": "The 5 writs: habeas corpus, mandamus, prohibition, certiorari, quo warranto."}, {"id": "SG014d05e9", "section": "3 Polity", "topic": "Polity - DPSP and Duties", "type": "fact", "star": "hi", "front": "DPSP: which Part and Articles, and can courts enforce them?", "back": "**Part IV, Arts. 36-51**; **not justiciable** (Art. 37)", "pyq": "", "changed": false, "note": "Borrowed from Ireland."}, {"id": "SG6418ce86", "section": "3 Polity", "topic": "Polity - DPSP and Duties", "type": "fact", "star": "md", "front": "Which DPSP Articles cover village panchayats, a uniform civil code, and environment?", "back": "**Art. 40** panchayats, **Art. 44** UCC, **Art. 48A** environment (added by 42nd Amendment)", "pyq": "", "changed": false, "note": ""}, {"id": "SG42ab09a0", "section": "3 Polity", "topic": "Polity - DPSP and Duties", "type": "fact", "star": "hi", "front": "Fundamental Duties: Article, which amendment added them, and how many now?", "back": "**Art. 51A** (Part IVA), added by the **42nd Amendment (1976)**; **11** now", "pyq": "", "changed": false, "note": "The 11th (education of children 6-14) came with the 86th Amendment, 2002. Based on the Swaran Singh Committee; idea from the USSR."}, {"id": "SG376d09e5", "section": "3 Polity", "topic": "Polity - Schedules", "type": "fact", "star": "hi", "front": "How many Schedules does the Constitution have?", "back": "**12**", "pyq": "", "changed": false, "note": ""}, {"id": "SGb2dcc0a6", "section": "3 Polity", "topic": "Polity - Schedules", "type": "fact", "star": "hi", "front": "Seventh Schedule contains?", "back": "The **Union, State and Concurrent Lists**", "pyq": "", "changed": false, "note": ""}, {"id": "SGbffcae45", "section": "3 Polity", "topic": "Polity - Schedules", "type": "fact", "star": "hi", "front": "Eighth Schedule contains?", "back": "**22 official languages**", "pyq": "", "changed": false, "note": ""}, {"id": "SGa1c53098", "section": "3 Polity", "topic": "Polity - Schedules", "type": "fact", "star": "md", "front": "Ninth Schedule: what and which amendment?", "back": "Laws (mainly land reform) shielded from challenge; added by the **1st Amendment (1951)**", "pyq": "", "changed": false, "note": ""}, {"id": "SG5aad34ff", "section": "3 Polity", "topic": "Polity - Schedules", "type": "fact", "star": "hi", "front": "Anti-defection law sits in which Schedule?", "back": "**Tenth Schedule**, added by the **52nd Amendment (1985)**", "pyq": "Asked: RBI Gr B 2024 Ph-I", "changed": false, "note": "The Speaker or Chairman decides disqualification."}, {"id": "SG74eecdf0", "section": "3 Polity", "topic": "Polity - Schedules", "type": "fact", "star": "hi", "front": "Eleventh Schedule lists?", "back": "**29 subjects for panchayats** (73rd Amendment)", "pyq": "", "changed": false, "note": ""}, {"id": "SG3e5bc9fc", "section": "3 Polity", "topic": "Polity - Schedules", "type": "fact", "star": "hi", "front": "Twelfth Schedule lists?", "back": "**18 subjects for municipalities** (74th Amendment)", "pyq": "", "changed": false, "note": ""}, {"id": "SGac76bc37", "section": "3 Polity", "topic": "Polity - Schedules", "type": "fact", "star": "md", "front": "Fifth Schedule deals with?", "back": "**Scheduled areas and scheduled tribes**", "pyq": "", "changed": false, "note": ""}, {"id": "SGfdf7ead1", "section": "3 Polity", "topic": "Polity - Schedules", "type": "fact", "star": "hi", "front": "Sixth Schedule covers tribal areas of which 4 states?", "back": "**Assam, Meghalaya, Tripura, Mizoram**", "pyq": "", "changed": false, "note": ""}, {"id": "SG69296e6d", "section": "3 Polity", "topic": "Polity - Schedules", "type": "fact", "star": "md", "front": "Fourth Schedule contains?", "back": "Allocation of **Rajya Sabha seats** to states and UTs", "pyq": "", "changed": false, "note": ""}, {"id": "SG9a06dfc9", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "hi", "front": "Who elects the President?", "back": "An electoral college of **elected MPs** and **elected MLAs** of all states and of Delhi, Puducherry and J&K (Art. 54)", "pyq": "", "changed": false, "note": "Nominated members and MLCs do not vote."}, {"id": "SG5914acb8", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "hi", "front": "Who elects the Vice-President?", "back": "**All members of both Houses of Parliament**, elected and nominated (Art. 66)", "pyq": "", "changed": false, "note": ""}, {"id": "SGb48c2c2d", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "trap", "star": "hi", "front": "If the Vice-President's office falls vacant, who runs Rajya Sabha?", "back": "The **Deputy Chairman**. There is no acting Vice-President; a new election is held as soon as possible (Art. 68)", "pyq": "Asked: RBI Gr B 2025 Ph-I", "changed": false, "note": ""}, {"id": "SG080d9c05", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "hi", "front": "Who is India's Vice-President?", "back": "**C.P. Radhakrishnan**, the 15th, as of Nov 2026", "pyq": "", "changed": false, "note": "Elected Sept 2025 after Jagdeep Dhankhar resigned. Source: newsonair.gov.in (EC certifies election)."}, {"id": "SG4fbfc05f", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "hi", "front": "Who is the Chief Justice of India?", "back": "**Justice Surya Kant**, the 53rd, from 24 Nov 2025, as of Nov 2026", "pyq": "", "changed": false, "note": "Due to retire Feb 2027; recheck in March. Source: scroll.in, Oct 2025."}, {"id": "SG84609a97", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "md", "front": "Minimum ages: President, Rajya Sabha member, Lok Sabha member?", "back": "**President 35**, **Rajya Sabha 30**, **Lok Sabha 25**", "pyq": "", "changed": false, "note": ""}, {"id": "SG8d79708b", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "hi", "front": "President's pardoning power is in which Article?", "back": "**Art. 72** (Governor: Art. 161)", "pyq": "", "changed": false, "note": ""}, {"id": "SGec50500b", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "hi", "front": "Ordinance power of the President?", "back": "**Art. 123** (Governor: Art. 213)", "pyq": "", "changed": false, "note": ""}, {"id": "SG1778ba4d", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "hi", "front": "Money Bill: Article, and who certifies it?", "back": "**Art. 110**; the **Lok Sabha Speaker** certifies", "pyq": "", "changed": false, "note": "Rajya Sabha can only hold it 14 days."}, {"id": "SG6dbb3523", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "md", "front": "Joint sitting of Parliament: Article and who presides?", "back": "**Art. 108**; the **Lok Sabha Speaker**", "pyq": "", "changed": false, "note": "No joint sitting for Money Bills or amendments."}, {"id": "SG92a84439", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "hi", "front": "CAG is under which Article?", "back": "**Art. 148**", "pyq": "", "changed": false, "note": ""}, {"id": "SG1df750e2", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "hi", "front": "Finance Commission is under which Article?", "back": "**Art. 280**", "pyq": "", "changed": false, "note": ""}, {"id": "SGe4516e56", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "hi", "front": "Election Commission is under which Article?", "back": "**Art. 324**", "pyq": "", "changed": false, "note": ""}, {"id": "SGf6e0126b", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "hi", "front": "GST Council is set up under which Article?", "back": "**Art. 279A**", "pyq": "", "changed": false, "note": "Chaired by the Union Finance Minister."}, {"id": "SG66409eb5", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "hi", "front": "National Emergency is under which Article?", "back": "**Art. 352**", "pyq": "", "changed": false, "note": ""}, {"id": "SG3b1b9a0d", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "hi", "front": "President's Rule in a state is under which Article?", "back": "**Art. 356**", "pyq": "", "changed": false, "note": ""}, {"id": "SGd7a48905", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "hi", "front": "Financial Emergency: which Article, and has it been used?", "back": "**Art. 360**; **never declared**", "pyq": "", "changed": false, "note": ""}, {"id": "SG0e35ff11", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "md", "front": "Amendment procedure Article?", "back": "**Art. 368**", "pyq": "", "changed": false, "note": ""}, {"id": "SG49220366", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "md", "front": "Consolidated Fund of India: which Article?", "back": "**Art. 266**", "pyq": "", "changed": false, "note": ""}, {"id": "SGec7f2c21", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "md", "front": "Contingency Fund of India: which Article?", "back": "**Art. 267**", "pyq": "", "changed": false, "note": ""}, {"id": "SGe93768d1", "section": "3 Polity", "topic": "Polity - Key Articles", "type": "fact", "star": "md", "front": "Lok Sabha and Rajya Sabha maximum strength?", "back": "**Lok Sabha 550** elected (Art. 81); **Rajya Sabha 250** (238 elected + 12 nominated)", "pyq": "", "changed": false, "note": ""}, {"id": "SG50c46f8b", "section": "3 Polity", "topic": "Polity - Amendments", "type": "fact", "star": "hi", "front": "Which amendment cut the voting age from 21 to 18?", "back": "**61st Amendment Act, 1988** (in force 1989)", "pyq": "", "changed": false, "note": ""}, {"id": "SGcd1e2b89", "section": "3 Polity", "topic": "Polity - Amendments", "type": "fact", "star": "hi", "front": "73rd and 74th Amendments (1992)?", "back": "**73rd**: panchayats (Part IX). **74th**: municipalities (Part IXA)", "pyq": "", "changed": false, "note": ""}, {"id": "SGeeb074c4", "section": "3 Polity", "topic": "Polity - Amendments", "type": "fact", "star": "md", "front": "Which amendment is called the 'mini-Constitution'?", "back": "**42nd (1976)**", "pyq": "", "changed": false, "note": ""}, {"id": "SG982c1f55", "section": "3 Polity", "topic": "Polity - Amendments", "type": "fact", "star": "hi", "front": "Which amendment gave 10% reservation to EWS?", "back": "**103rd (2019)**", "pyq": "", "changed": false, "note": ""}, {"id": "SG1125bec6", "section": "3 Polity", "topic": "Polity - Amendments", "type": "fact", "star": "hi", "front": "106th Amendment (2023) provides?", "back": "**One-third of seats for women** in Lok Sabha and state assemblies (Nari Shakti Vandan Adhiniyam)", "pyq": "", "changed": false, "note": ""}, {"id": "SGe002d8d7", "section": "3 Polity", "topic": "Polity - Amendments", "type": "fact", "star": "md", "front": "Which amendment ended Anglo-Indian nomination to Lok Sabha?", "back": "**104th (2020)**", "pyq": "", "changed": false, "note": ""}, {"id": "SGc3167ba5", "section": "3 Polity", "topic": "Polity - Amendments", "type": "fact", "star": "md", "front": "Which amendment gave the NCBC constitutional status (Art. 338B)?", "back": "**102nd (2018)**", "pyq": "", "changed": false, "note": ""}, {"id": "SG5a3b2132", "section": "3 Polity", "topic": "Polity - Bodies", "type": "fact", "star": "hi", "front": "Strength of the Central Information Commission?", "back": "**Chief Information Commissioner + up to 10 Information Commissioners**", "pyq": "Asked: RBI Gr B 2024 Ph-I", "changed": false, "note": "Statutory body under the RTI Act, 2005 (s.12)."}, {"id": "SG785da39d", "section": "3 Polity", "topic": "Polity - Bodies", "type": "trap", "star": "hi", "front": "Constitutional or statutory: Finance Commission, CIC, CVC, NHRC?", "back": "**Finance Commission** is constitutional (Art. 280); **CIC, CVC and NHRC** are statutory", "pyq": "", "changed": false, "note": ""}, {"id": "SGffbfef59", "section": "3 Polity", "topic": "Polity - Bodies", "type": "fact", "star": "md", "front": "Who appoints the CEC and Election Commissioners under the 2023 Act, on whose recommendation?", "back": "The **President**, on a committee of the **PM, Leader of Opposition in Lok Sabha, and a Union Minister** named by the PM", "pyq": "", "changed": false, "note": ""}, {"id": "SG69db8253", "section": "3 Polity", "topic": "Polity - Bodies", "type": "fact", "star": "md", "front": "Which body handles inter-state river water disputes, and under which Article?", "back": "Tribunals under the **Inter-State River Water Disputes Act**; Parliament's power from **Art. 262**", "pyq": "", "changed": false, "note": ""}]</script>
+<script type="application/json" id="topics-data">["Env - National parks", "Env - Tigers and elephants", "Env - Ramsar and wetlands", "Env - Biosphere reserves", "Env - Hotspots and IUCN", "Env - Conventions and bodies", "Geo - River origins", "Geo - Dams and rivers", "Geo - Ranges, peaks and passes", "Geo - Mines and minerals", "Geo - Power plants and energy", "Geo - Agriculture, ports and climate", "Polity - Making of the Constitution", "Polity - Fundamental Rights", "Polity - DPSP and Duties", "Polity - Schedules", "Polity - Key Articles", "Polity - Amendments", "Polity - Bodies"]</script>
+<script id="deck-sync">
+/* DeckSync: cross-device sync of Known / Still learning marks through a private GitHub gist.
+   One token per device (localStorage 'pfrda_sync_token', shared by every deck on this site).
+   One secret gist holds one JSON file per deck. Local marks stay in the deck's own key, unchanged.
+   Merge: union of marks; where devices disagree, the most recent change wins. */
+(function(){
+'use strict';
+var TOKEN_KEY='pfrda_sync_token', GIST_KEY='pfrda_sync_gist', LAST_KEY='pfrda_sync_last';
+var DESC='PFRDA flashcard marks sync (do not delete)';
+var API='https://api.github.com';
+var has=function(o,k){return Object.prototype.hasOwnProperty.call(o,k);};
+function lsGet(k){try{return window.localStorage.getItem(k);}catch(e){return null;}}
+function lsSet(k,v){try{window.localStorage.setItem(k,v);return true;}catch(e){return false;}}
+function lsDel(k){try{window.localStorage.removeItem(k);}catch(e){}}
+function readJSON(k){var r=lsGet(k);if(!r)return null;try{var o=JSON.parse(r);return (o&&typeof o==='object')?o:null;}catch(e){return null;}}
+function clean(o){var p={};if(o)for(var k in o){if(has(o,k)&&(o[k]==='known'||o[k]==='learning'))p[k]=o[k];}return p;}
+function same(a,b){var k;for(k in a){if(has(a,k)&&a[k]!==b[k])return false;}for(k in b){if(has(b,k)&&a[k]!==b[k])return false;}return true;}
+
+var cfg=null, metaKey='', fileName='', meta=null, lastRemote={}, timer=null, busy=false, again=false, dirty=false, ui={};
+
+function token(){var t=lsGet(TOKEN_KEY);return t?t.trim():'';}
+function saveMeta(){lsSet(metaKey,JSON.stringify(meta));}
+/* A deck may supply read()/write() to sync a richer state as a flat {item: string} map (the PYQ Book does). */
+function local(){return cfg.read?cfg.read():clean(readJSON(cfg.key));}
+function writeLocal(p){if(cfg.write)cfg.write(p);else lsSet(cfg.key,JSON.stringify(p));}
+function valid(v){return cfg.read?typeof v==='string':(v==='known'||v==='learning');}
+function loadMeta(){
+  meta=readJSON(metaKey);
+  if(!meta||!meta.ts||!meta.snap){
+    /* First run: marks made before sync existed get time 1, so any later change on another device wins over them. */
+    var p=local();meta={ts:{},snap:{}};
+    for(var id in p){meta.ts[id]=1;meta.snap[id]=p[id];}
+    saveMeta();
+  }
+}
+/* Record a time for every card whose mark changed since the last look (mark, unmark, reset, restore). */
+function touch(){
+  if(!cfg)return;
+  var p=local(),now=Date.now(),ch=false,id,seen={};
+  for(id in p){if(has(p,id))seen[id]=1;}
+  for(id in meta.snap){if(has(meta.snap,id))seen[id]=1;}
+  for(id in seen){
+    if((p[id]||'')!==(meta.snap[id]||'')){
+      meta.ts[id]=Math.max(now,(meta.ts[id]||0)+1);
+      if(p[id])meta.snap[id]=p[id];else delete meta.snap[id];
+      ch=true;
+    }
+  }
+  if(ch){saveMeta();dirty=true;if(token())schedule(1500);renderUI();}
+}
+function pick(L,R){
+  if(L[1]>R[1])return L;
+  if(R[1]>L[1])return R;
+  if(L[0]===R[0])return L;
+  if(!L[0])return R;
+  if(!R[0])return L;
+  return [L[0]>R[0]?L[0]:R[0],L[1]]; /* same time, different values: pick the same one on every device ('learning' beats 'known') */
+}
+function merge(rc){
+  touch();
+  var out={},id,seen={};
+  for(id in meta.ts){if(has(meta.ts,id))seen[id]=1;}
+  for(id in rc){if(has(rc,id))seen[id]=1;}
+  for(id in seen){
+    var L=[meta.snap[id]||'',+meta.ts[id]||0];
+    var r=rc[id],R=(r&&r.length===2)?[valid(r[0])?r[0]:'',+r[1]||0]:['',0];
+    var w=pick(L,R);
+    if(w[1]>0)out[id]=w;
+  }
+  var p={},ts={},push=false;
+  for(id in out){
+    ts[id]=out[id][1];if(out[id][0])p[id]=out[id][0];
+    var r2=rc[id];
+    if(!r2||r2[0]!==out[id][0]||+r2[1]!==out[id][1])push=true;
+  }
+  var before=local();
+  meta={ts:ts,snap:p};saveMeta();
+  if(!same(before,p)){writeLocal(p);try{cfg.onRemote(cfg.read?p:clean(p));}catch(e){}}
+  return {cards:out,push:push};
+}
+function doc(cards){return JSON.stringify({v:1,deck:cfg.label||fileName,updated:new Date().toISOString(),cards:cards});}
+
+function api(method,path,body,keepalive){
+  var o={method:method,cache:'no-store',headers:{'Authorization':'Bearer '+token(),'Accept':'application/vnd.github+json'}};
+  if(body){o.body=JSON.stringify(body);o.headers['Content-Type']='application/json';}
+  if(keepalive)o.keepalive=true;
+  return fetch(API+path,o).then(function(r){
+    if(!r.ok){var e=new Error('HTTP '+r.status);e.status=r.status;throw e;}
+    return r.status===204?null:r.json();
+  });
+}
+function findOrCreate(){
+  return api('GET','/gists?per_page=100').then(function(list){
+    var m=(list||[]).filter(function(g){return g.description===DESC;});
+    m.sort(function(a,b){return a.created_at<b.created_at?-1:1;});
+    if(m.length)return api('GET','/gists/'+m[0].id);
+    var files={'README.md':{content:'Flashcard marks for the PFRDA decks. Written by the decks; please keep this gist.'}};
+    return api('POST','/gists',{description:DESC,public:false,files:files});
+  }).then(function(g){lsSet(GIST_KEY,g.id);return g;});
+}
+function getGist(){
+  var id=lsGet(GIST_KEY);
+  if(!id)return findOrCreate();
+  return api('GET','/gists/'+id).catch(function(e){if(e.status===404){lsDel(GIST_KEY);return findOrCreate();}throw e;});
+}
+function schedule(ms){clearTimeout(timer);timer=setTimeout(sync,ms);}
+function sync(){
+  clearTimeout(timer);
+  if(!cfg||!token())return;
+  if(busy){again=true;return;}
+  busy=true;setState('Syncing…','busy');
+  getGist().then(function(g){
+    var f=g.files&&g.files[fileName],rc={};
+    if(f&&f.content){try{var d=JSON.parse(f.content);if(d&&d.cards&&typeof d.cards==='object')rc=d.cards;}catch(e){}}
+    var res=merge(rc);
+    lastRemote=res.cards;
+    if(!res.push)return;
+    var files={};files[fileName]={content:doc(res.cards)};
+    return api('PATCH','/gists/'+g.id,{files:files});
+  }).then(function(){
+    dirty=false;lsSet(LAST_KEY,String(Date.now()));setState('','ok');
+  },function(e){
+    var s=e&&e.status;
+    setState(s===401?'Token rejected. Make a new one and connect again.':s===403||s===429?'GitHub is limiting requests. Will retry shortly.':s?'Sync failed ('+s+'). Will retry.':'Offline. Will sync when back online.','err');
+    if(s===401){lsDel(TOKEN_KEY);lsDel(GIST_KEY);setState('','');setNote('GitHub rejected that token. Check it was copied whole, or make a new one, then paste it again.');}
+    else schedule(60000);
+  }).then(function(){busy=false;if(again){again=false;schedule(300);}});
+}
+/* Leaving the page: push what we have without waiting for a read. */
+function flush(){
+  if(!dirty||!token()||busy)return;
+  var id=lsGet(GIST_KEY);if(!id)return;
+  touch();
+  var out={},k;
+  for(k in lastRemote){if(has(lastRemote,k))out[k]=lastRemote[k];}
+  for(k in meta.ts){if(has(meta.ts,k)){var L=[meta.snap[k]||'',+meta.ts[k]];out[k]=out[k]?pick(L,out[k]):L;}}
+  var files={};files[fileName]={content:doc(out)};
+  try{api('PATCH','/gists/'+id,{files:files},true).then(function(){dirty=false;},function(){});}catch(e){}
+}
+
+/* ---------- backup / restore (works with or without sync) ---------- */
+function backup(){
+  var data={deck:cfg.label||fileName,key:cfg.key,exported:new Date().toISOString(),marks:local()};
+  var blob=new Blob([JSON.stringify(data,null,1)],{type:'application/json'});
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=fileName.replace(/\.json$/,'')+'-marks-'+new Date().toISOString().slice(0,10)+'.json';
+  document.body.appendChild(a);a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1500);
+  setNote('Backup saved: '+count(data.marks)+' marked cards.');
+}
+function restore(file){
+  var rd=new FileReader();
+  rd.onload=function(){
+    var d;try{d=JSON.parse(rd.result);}catch(e){setNote('That file is not a marks backup.');return;}
+    if(!d||!d.marks){setNote('That file is not a marks backup.');return;}
+    if(d.key&&d.key!==cfg.key&&!window.confirm('This backup is from another deck ('+(d.deck||d.key)+'). Restore it here anyway?'))return;
+    var p=cfg.read?d.marks:clean(d.marks);
+    if(!window.confirm('Replace the marks in this deck with the '+count(p)+' marks in the backup?'))return;
+    writeLocal(p);touch();
+    try{cfg.onRemote(p);}catch(e){}
+    setNote('Restored '+count(p)+' marks.');
+  };
+  rd.readAsText(file);
+}
+function count(p){var n=0;for(var k in p){if(has(p,k))n++;}return n;}
+
+/* ---------- UI ---------- */
+var CSS='.dsync{margin:14px 0 0;border:1px solid var(--line,#d5dbe5);border-radius:10px;background:var(--surface,var(--panel,#fff));color:var(--ink,#18233a);font-size:.875rem}'+
+'.dsync summary{cursor:pointer;padding:10px 12px;display:flex;gap:8px;align-items:center;list-style:none;min-height:44px}'+
+'.dsync summary::-webkit-details-marker{display:none}'+
+'.dsync summary b{font-weight:650}.dsync .dsst{margin-left:auto;color:var(--muted,#5b6578);font-size:.8rem;text-align:right}'+
+'.dsync .dsst.ok{color:var(--known,#2b8a3e)}.dsync .dsst.err{color:var(--changed,var(--learning,#a35f00))}'+
+'.dsync .dsb{padding:0 12px 12px;display:grid;gap:8px}.dsync p{margin:0;color:var(--muted,#5b6578)}'+
+'.dsync input[type=password]{font:inherit;font-size:16px;width:100%;padding:9px 10px;border:1px solid var(--line,#d5dbe5);border-radius:8px;background:var(--surface-2,var(--bg,#f5f7fa));color:inherit}'+
+'.dsync .dsr{display:flex;gap:8px;flex-wrap:wrap}.dsync .dsr button,.dsync .dsr label{flex:1 1 0;min-width:120px;min-height:40px;font:inherit;font-size:.82rem;font-weight:600;border:1px solid var(--line,#d5dbe5);border-radius:8px;background:var(--surface-2,var(--bg,#f5f7fa));color:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:6px 8px;text-align:center}'+
+'.dsync .dsr label input{display:none}.dsync hr{border:0;border-top:1px solid var(--line,#d5dbe5);margin:4px 0}.dsync .dsnote{color:var(--ink,#18233a)}.dsync [hidden]{display:none!important}';
+function el(tag,attrs,text){var e=document.createElement(tag);for(var k in attrs){if(has(attrs,k))e.setAttribute(k,attrs[k]);}if(text)e.textContent=text;return e;}
+function buildUI(anchor){
+  var st=el('style');st.textContent=CSS;document.head.appendChild(st);
+  var d=el('details',{'class':'dsync'});
+  var s=el('summary');s.appendChild(el('b',{},'Sync across devices'));ui.state=el('span',{'class':'dsst'});s.appendChild(ui.state);d.appendChild(s);
+  var b=el('div',{'class':'dsb'});d.appendChild(b);
+  ui.off=el('div',{'class':'dsb',style:'padding:0'});
+  ui.off.appendChild(el('p',{},'Paste your GitHub sync token. You do this once per device; every deck on this site then syncs.'));
+  ui.tok=el('input',{type:'password',autocomplete:'off',autocapitalize:'off',spellcheck:'false',placeholder:'ghp_…','aria-label':'GitHub sync token'});ui.off.appendChild(ui.tok);
+  var r1=el('div',{'class':'dsr'});var bc=el('button',{type:'button'},'Connect this device');r1.appendChild(bc);ui.off.appendChild(r1);
+  ui.on=el('div',{'class':'dsb',style:'padding:0'});
+  ui.msg=el('p');ui.on.appendChild(ui.msg);
+  var r2=el('div',{'class':'dsr'});var bs=el('button',{type:'button'},'Sync now');var bd=el('button',{type:'button'},'Disconnect this device');r2.appendChild(bs);r2.appendChild(bd);ui.on.appendChild(r2);
+  b.appendChild(ui.off);b.appendChild(ui.on);
+  if(cfg.noBackup){ui.note=el('p',{'class':'dsnote',role:'status'});b.appendChild(ui.note);bindUI(bc,bs,bd);anchor.parentNode.insertBefore(d,anchor.nextSibling);ui.root=d;return;}
+  b.appendChild(el('hr'));
+  b.appendChild(el('p',{},'Safety copy of this deck’s marks as a file:'));
+  var r3=el('div',{'class':'dsr'});var bb=el('button',{type:'button'},'Back up marks');var lr=el('label',{},'Restore from backup');var fi=el('input',{type:'file',accept:'.json,application/json'});lr.appendChild(fi);r3.appendChild(bb);r3.appendChild(lr);b.appendChild(r3);
+  ui.note=el('p',{'class':'dsnote',role:'status'});b.appendChild(ui.note);
+  bindUI(bc,bs,bd);
+  bb.addEventListener('click',backup);
+  fi.addEventListener('change',function(){if(fi.files&&fi.files[0])restore(fi.files[0]);fi.value='';});
+  anchor.parentNode.insertBefore(d,anchor.nextSibling);
+  ui.root=d;
+}
+function bindUI(bc,bs,bd){
+  bc.addEventListener('click',function(){var t=ui.tok.value.trim();if(!t){ui.tok.focus();return;}lsSet(TOKEN_KEY,t);ui.tok.value='';renderUI();sync();});
+  bs.addEventListener('click',function(){sync();});
+  bd.addEventListener('click',function(){if(!window.confirm('Stop syncing on this device? Marks already here stay. Other decks on this device stop syncing too.'))return;lsDel(TOKEN_KEY);lsDel(GIST_KEY);setState('','');renderUI();});
+}
+var stateText='',stateKind='';
+function setState(t,k){stateText=t;stateKind=k;renderUI();}
+function setNote(t){if(ui.note)ui.note.textContent=t;}
+function ago(ms){var m=Math.round(ms/60000);if(m<1)return 'just now';if(m<60)return m+' min ago';var h=Math.round(m/60);if(h<24)return h+' h ago';return Math.round(h/24)+' d ago';}
+function renderUI(){
+  if(!ui.root)return;
+  var on=!!token();
+  ui.off.hidden=on;ui.on.hidden=!on;
+  var last=+lsGet(LAST_KEY)||0;
+  var lbl=!on?'Off':stateKind==='busy'?'Syncing…':stateKind==='err'?'Not synced':dirty?'Changes waiting':last?'Synced '+ago(Date.now()-last):'On';
+  ui.state.textContent=lbl;
+  ui.state.className='dsst'+(on&&stateKind==='err'?' err':on&&stateKind==='ok'&&!dirty?' ok':'');
+  ui.msg.textContent=stateKind==='err'?stateText:(last?'Last synced '+ago(Date.now()-last)+'. Marks sync by themselves after each change and when you come back to this tab.':'Connected. First sync merges this device’s marks with the other device’s.');
+}
+
+window.DeckSync={
+  init:function(c){
+    try{
+      if(!c||!c.key||!window.localStorage)return;
+      cfg=c;metaKey=c.key+'_sync';fileName=c.key.replace(/_progress$/,'')+'.json';
+      loadMeta();touch();dirty=false;
+      if(c.anchor)buildUI(c.anchor);
+      renderUI();
+      if(token())sync();
+      document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){if(token())schedule(300);}else flush();});
+      window.addEventListener('pagehide',flush);
+      window.addEventListener('online',function(){if(token())schedule(300);});
+      setInterval(renderUI,60000);
+    }catch(e){cfg=null;}
+  },
+  touch:function(){try{touch();}catch(e){}},
+  sync:sync
+};
+})();
+</script><!--/deck-sync-->
+<script>
+(function(){
+'use strict';
+var KEY='sebiGA_static_nov2026_progress';
+var THEME_KEY='sebiGA_static_nov2026_theme';
+var CARDS=JSON.parse(document.getElementById('cards-data').textContent);
+var TOPICS=JSON.parse(document.getElementById('topics-data').textContent);
+var $=function(id){return document.getElementById(id);};
+
+/* ---------- storage (never required) ---------- */
+var storageOk=true;
+function sGet(k){try{return window.localStorage.getItem(k);}catch(e){storageOk=false;return null;}}
+function sSet(k,v){try{window.localStorage.setItem(k,v);return true;}catch(e){storageOk=false;showBanner();return false;}}
+function sDel(k){try{window.localStorage.removeItem(k);}catch(e){storageOk=false;}}
+function showBanner(){ $('banner').hidden=false; }
+(function probe(){try{var t='__pfrda_probe__';window.localStorage.setItem(t,'1');window.localStorage.removeItem(t);}catch(e){storageOk=false;}})();
+
+var progress={};
+(function(){
+  var raw=sGet(KEY);
+  if(!raw) return;
+  try{
+    var o=JSON.parse(raw);
+    if(o && typeof o==='object'){
+      for(var k in o){ if(Object.prototype.hasOwnProperty.call(o,k) && (o[k]==='known'||o[k]==='learning')) progress[k]=o[k]; }
+    }
+  }catch(e){}
+})();
+function saveProgress(){ sSet(KEY,JSON.stringify(progress)); if(window.DeckSync)DeckSync.touch(); }
+
+/* ---------- theme ---------- */
+function applyTheme(t){
+  document.documentElement.setAttribute('data-theme',t);
+  $('bTheme').textContent = t==='dark' ? 'Light theme' : 'Dark theme';
+}
+var theme=sGet(THEME_KEY);
+if(theme!=='light' && theme!=='dark'){
+  theme=(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';
+}
+applyTheme(theme);
+
+/* ---------- state ---------- */
+var byId={};
+CARDS.forEach(function(c){byId[c.id]=c;});
+var baseOrder=CARDS.map(function(c){return c.id;});
+var order=baseOrder.slice();
+var filters={topics:[],type:'all',status:'all',hi:false,pyq:false};
+var view=[], pos=0, flipped=false;
+
+function statusOf(id){var s=progress[id];return (s==='known'||s==='learning')?s:'unseen';}
+function matches(c){
+  if(filters.topics.length && filters.topics.indexOf(c.topic)<0) return false;
+  if(filters.type!=='all' && c.type!==filters.type) return false;
+  if(filters.hi && c.star!=='hi') return false;
+  if(filters.pyq && !c.pyq) return false;
+  if(filters.status==='notknown'){ if(statusOf(c.id)==='known') return false; }
+  else if(filters.status!=='all' && statusOf(c.id)!==filters.status) return false;
+  return true;
+}
+function rebuild(keepId){
+  view=order.filter(function(id){return matches(byId[id]);});
+  var i=keepId?view.indexOf(keepId):-1;
+  pos=i>=0?i:0;
+  flipped=false;
+  render();
+}
+
+/* ---------- rendering ---------- */
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function fmt(s){return esc(s).replace(/\*\*([\s\S]+?)\*\*/g,'<strong>$1</strong>');}
+var TYPE_LABEL={fact:'Fact',trap:'Trap',concept:'Concept'};
+var STATUS_LABEL={unseen:'Unseen',learning:'Still learning',known:'Known'};
+
+function renderStats(){
+  var n=view.length,k=0,l=0;
+  view.forEach(function(id){var s=statusOf(id); if(s==='known')k++; else if(s==='learning')l++;});
+  $('sTotal').textContent=n;
+  $('sUnseen').textContent=n-k-l;
+  $('sLearn').textContent=l;
+  $('sKnown').textContent=k;
+  $('sPct').textContent=(n?Math.round(k*100/n):0)+'%';
+}
+function renderCard(){
+  var el=$('card');
+  if(!view.length){
+    el.className='card empty';
+    el.removeAttribute('data-type');
+    el.setAttribute('aria-expanded','false');
+    el.setAttribute('aria-label','No cards match these filters');
+    el.innerHTML='<p class="q" style="margin:0">No cards match these filters.</p><p class="note" style="margin:0">Change or clear a filter above to widen the set.</p><button type="button" id="emptyClear">Clear filters</button>';
+    var b=$('emptyClear'); if(b) b.addEventListener('click',function(e){e.stopPropagation();clearFilters();});
+    return;
+  }
+  var c=byId[view[pos]], st=statusOf(c.id);
+  var h='<div class="meta">';
+  h+='<span class="badge b-type">'+TYPE_LABEL[c.type]+'</span>';
+  if(c.star==='hi') h+='<span class="badge b-star">HIGH-YIELD</span>';
+  else if(c.star==='md') h+='<span class="badge b-star">SKIM</span>';
+  if(c.pyq) h+='<span class="badge b-pyq">'+esc(c.pyq)+'</span>';
+  h+='</div>';
+  h+='<div class="topic">'+esc(c.topic)+'</div>';
+  h+='<div class="q">'+fmt(c.front)+'</div>';
+  h+='<div class="hint">Tap the card or press Space to reveal the answer.</div>';
+  h+='<div class="a"><div class="ans">'+fmt(c.back)+'</div>';
+  if(c.note) h+='<div class="note">'+fmt(c.note)+'</div>';
+  h+='</div>';
+  h+='<div class="cfoot"><span>'+(pos+1)+' of '+view.length+(pos===view.length-1?' (end of set)':'')+'</span><span class="s-'+st+'">'+STATUS_LABEL[st]+'</span></div>';
+  el.className='card'+(flipped?' flipped':'');
+  el.setAttribute('data-type',c.type);
+  el.setAttribute('aria-expanded',flipped?'true':'false');
+  el.setAttribute('aria-label','Card '+(pos+1)+' of '+view.length+'. Press Space or Enter to '+(flipped?'hide':'show')+' the answer.');
+  el.innerHTML=h;
+}
+function renderControls(){
+  var has=view.length>0;
+  $('bPrev').disabled=!has||pos===0;
+  $('bNext').disabled=!has||pos>=view.length-1;
+  $('bFlip').disabled=!has;
+  $('bKnown').disabled=!has;
+  $('bLearn').disabled=!has;
+  $('bFlip').textContent=flipped?'Hide answer':'Show answer';
+}
+function render(){ renderCard(); renderControls(); renderStats(); renderFilterSummary(); }
+
+/* ---------- actions ---------- */
+function focusCard(){ try{$('card').focus({preventScroll:true});}catch(e){$('card').focus();} }
+function flip(){
+  if(!view.length) return;
+  flipped=!flipped;
+  var el=$('card');
+  el.classList.toggle('flipped',flipped);
+  el.setAttribute('aria-expanded',flipped?'true':'false');
+  $('bFlip').textContent=flipped?'Hide answer':'Show answer';
+}
+function go(d){
+  if(!view.length) return;
+  var p=pos+d;
+  if(p<0||p>=view.length) return;
+  pos=p; flipped=false; render();
+}
+function mark(val){
+  if(!view.length) return;
+  progress[view[pos]]=val;
+  saveProgress();
+  if(pos<view.length-1){pos++;flipped=false;}
+  render();
+}
+function shuffle(){
+  var keep=null;
+  for(var i=order.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=order[i];order[i]=order[j];order[j]=t;}
+  rebuild(keep);
+}
+function resetOrder(){ order=baseOrder.slice(); rebuild(null); }
+
+/* ---------- modal ---------- */
+var lastFocus=null;
+function openModal(){
+  lastFocus=document.activeElement;
+  $('mText').textContent='This clears every Known and Still learning mark for all '+CARDS.length+' cards saved in this browser.';
+  $('modal').hidden=false;
+  $('mCancel').focus();
+}
+function closeModal(){ $('modal').hidden=true; if(lastFocus&&lastFocus.focus) lastFocus.focus(); else focusCard(); }
+function doReset(){
+  progress={}; sDel(KEY); if(window.DeckSync)DeckSync.touch();
+  var cur=view.length?view[pos]:null;
+  $('modal').hidden=true;
+  rebuild(cur);
+  focusCard();
+}
+
+/* ---------- filters UI ---------- */
+/* Topic picker: one native select. Each area is an optgroup whose first option takes the whole area. */
+var PREF_KEY='sebiGA_static_nov2026_filters';
+var topicCounts={}, groupOf={}, GROUPS=[], groupTopics={}, groupCounts={};
+CARDS.forEach(function(c){
+  topicCounts[c.topic]=(topicCounts[c.topic]||0)+1;
+  if(!groupOf[c.topic] || (groupOf[c.topic]==='Addendum' && c.section!=='Addendum')) groupOf[c.topic]=c.section;
+});
+TOPICS.forEach(function(t){
+  if(!topicCounts[t]) return;
+  var g=groupOf[t];
+  if(!groupTopics[g]){ GROUPS.push(g); groupTopics[g]=[]; groupCounts[g]=0; }
+  groupTopics[g].push(t); groupCounts[g]+=topicCounts[t];
+});
+function shortTopic(t,g){
+  var seps=[' — ',' - '];
+  for(var i=0;i<seps.length;i++){ if(t.indexOf(g+seps[i])===0) return t.slice((g+seps[i]).length); }
+  return t.replace(/^\d+\s+/,'');
+}
+(function buildTopics(){
+  var h='<option value="all">All topics ('+CARDS.length+')</option>';
+  GROUPS.forEach(function(g,gi){
+    h+='<optgroup label="'+esc(g)+'">';
+    h+='<option value="g:'+gi+'">All of '+esc(g)+' ('+groupCounts[g]+')</option>';
+    groupTopics[g].forEach(function(t){
+      h+='<option value="t:'+TOPICS.indexOf(t)+'">'+esc(shortTopic(t,g))+' ('+topicCounts[t]+')</option>';
+    });
+    h+='</optgroup>';
+  });
+  $('topicSel').innerHTML=h;
+})();
+var topicChoice='all';
+function topicsFor(v){
+  if(v.indexOf('g:')===0){ var g=GROUPS[+v.slice(2)]; return g?groupTopics[g].slice():[]; }
+  if(v.indexOf('t:')===0){ var t=TOPICS[+v.slice(2)]; return t?[t]:[]; }
+  return [];
+}
+function savePrefs(){
+  sSet(PREF_KEY,JSON.stringify({topic:topicChoice,type:filters.type,status:filters.status,hi:filters.hi,pyq:filters.pyq}));
+}
+function syncFilterUI(){
+  $('topicSel').value=topicChoice;
+  $('typeSel').value=filters.type;
+  $('statusSel').value=filters.status;
+  $('topicSel').classList.toggle('on',topicChoice!=='all');
+  $('typeSel').classList.toggle('on',filters.type!=='all');
+  $('statusSel').classList.toggle('on',filters.status!=='all');
+  $('fHi').setAttribute('aria-pressed',filters.hi?'true':'false');
+  $('fPyq').setAttribute('aria-pressed',filters.pyq?'true':'false');
+}
+(function loadPrefs(){
+  var raw=sGet(PREF_KEY); if(!raw) return;
+  try{
+    var o=JSON.parse(raw); if(!o||typeof o!=='object') return;
+    if(typeof o.topic==='string' && $('topicSel').querySelector('option[value="'+o.topic.replace(/"/g,'')+'"]')){ topicChoice=o.topic; filters.topics=topicsFor(o.topic); }
+    if(['all','fact','trap','concept'].indexOf(o.type)>=0) filters.type=o.type;
+    if(['all','unseen','learning','known','notknown'].indexOf(o.status)>=0) filters.status=o.status;
+    filters.hi=o.hi===true; filters.pyq=o.pyq===true;
+  }catch(e){}
+})();
+function onFilterChange(){
+  savePrefs();
+  syncFilterUI();
+  var cur=view.length?view[pos]:null;
+  rebuild(cur);
+}
+$('topicSel').addEventListener('change',function(){ topicChoice=this.value; filters.topics=topicsFor(topicChoice); onFilterChange(); });
+$('typeSel').addEventListener('change',function(){ filters.type=this.value; onFilterChange(); });
+$('statusSel').addEventListener('change',function(){ filters.status=this.value; onFilterChange(); });
+$('fHi').addEventListener('click',function(){ filters.hi=!filters.hi; onFilterChange(); });
+$('fPyq').addEventListener('click',function(){ filters.pyq=!filters.pyq; onFilterChange(); });
+function clearFilters(){
+  filters={topics:[],type:'all',status:'all',hi:false,pyq:false};
+  topicChoice='all';
+  onFilterChange();
+}
+$('fClear').addEventListener('click',clearFilters);
+function renderFilterSummary(){
+  var on=topicChoice!=='all'||filters.type!=='all'||filters.status!=='all'||filters.hi||filters.pyq;
+  $('fClear').hidden=!on;
+}
+syncFilterUI();
+
+/* ---------- wiring ---------- */
+$('card').addEventListener('click',function(e){
+  if(!view.length) return;
+  var sel=window.getSelection && String(window.getSelection());
+  if(sel && sel.length>0 && flipped) return;
+  flip();
+});
+function bind(id,fn){ $(id).addEventListener('click',function(){ fn(); if(id!=='bReset') focusCard(); }); }
+bind('bPrev',function(){go(-1);});
+bind('bNext',function(){go(1);});
+bind('bFlip',flip);
+bind('bKnown',function(){mark('known');});
+bind('bLearn',function(){mark('learning');});
+bind('bShuffle',shuffle);
+bind('bOrder',resetOrder);
+bind('bReset',openModal);
+bind('bTheme',function(){ theme=theme==='dark'?'light':'dark'; applyTheme(theme); sSet(THEME_KEY,theme); });
+$('mCancel').addEventListener('click',closeModal);
+$('mOk').addEventListener('click',doReset);
+$('modal').addEventListener('click',function(e){ if(e.target===this) closeModal(); });
+
+document.addEventListener('keydown',function(e){
+  if(!$('modal').hidden){ if(e.key==='Escape'){e.preventDefault();closeModal();} return; }
+  if(e.ctrlKey||e.metaKey||e.altKey) return;
+  var t=e.target, tag=(t&&t.tagName||'').toLowerCase();
+  if(tag==='input'||tag==='select'||tag==='textarea'||tag==='summary'||(t&&t.isContentEditable)) return;
+  var k=e.key;
+  if(k===' '||k==='Spacebar'||k==='Enter'){
+    if(tag==='button') return;
+    e.preventDefault(); flip(); return;
+  }
+  if(k==='ArrowRight'){e.preventDefault();go(1);focusCard();return;}
+  if(k==='ArrowLeft'){e.preventDefault();go(-1);focusCard();return;}
+  if(k==='k'||k==='K'){e.preventDefault();mark('known');focusCard();return;}
+  if(k==='l'||k==='L'){e.preventDefault();mark('learning');focusCard();return;}
+});
+
+$('sub').textContent='SEBI Gr A + RBI Gr B 2027 · Phase I GA · changeable facts web-checked Nov 2026, source in note. '+CARDS.length+' cards.';
+if(!storageOk) showBanner();
+rebuild(null);
+if(window.DeckSync)DeckSync.init({key:KEY,label:document.title,anchor:document.querySelector('.kbd')||$('modal'),onRemote:function(p){var cur=view.length?view[pos]:null,f=flipped;progress=p;rebuild(cur);if(f&&view[pos]===cur)flip();}});
+})();
+</script>
+</body>
+</html>
