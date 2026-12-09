@@ -147,6 +147,7 @@ button:disabled{opacity:.45;cursor:default}
     <div class="ftog">
     <button type="button" id="fHi" aria-pressed="false">★ High-yield</button>
     <button type="button" id="fPyq" aria-pressed="false">SEBI PYQ</button>
+    <button type="button" id="fHl" aria-pressed="false">Highlighted</button>
     <button type="button" class="fclear" id="fClear" hidden>Clear</button>
     </div>
   </div>
@@ -215,6 +216,9 @@ button:disabled{opacity:.45;cursor:default}
    Merge: union of marks; where devices disagree, the most recent change wins. */
 (function(){
 'use strict';
+/* create() gives one independent sync instance (own meta, own gist file). The page's marks use DeckSync itself;
+   DeckSync.create() is for a second state on the same deck (highlights), with no UI of its own. */
+function create(){
 var TOKEN_KEY='pfrda_sync_token', GIST_KEY='pfrda_sync_gist', LAST_KEY='pfrda_sync_last';
 var DESC='PFRDA flashcard marks sync (do not delete)';
 var API='https://api.github.com';
@@ -430,7 +434,7 @@ function renderUI(){
   ui.msg.textContent=stateKind==='err'?stateText:(last?'Last synced '+ago(Date.now()-last)+'. Marks sync by themselves after each change and when you come back to this tab.':'Connected. First sync merges this device’s marks with the other device’s.');
 }
 
-window.DeckSync={
+return {
   init:function(c){
     try{
       if(!c||!c.key||!window.localStorage)return;
@@ -448,8 +452,219 @@ window.DeckSync={
   touch:function(){try{touch();}catch(e){}},
   sync:sync
 };
+}
+var main=create();main.create=create;window.DeckSync=main;
 })();
 </script><!--/deck-sync-->
+<script id="deck-hl">
+/* DeckHL: highlight text on a flashcard (question, answer or note) and keep it until removed.
+   Highlights are stored per card in localStorage '<deck>_highlights_progress' as {cardId: [[field, start, end, text], ...]}.
+   field is q, a or n; start/end are character offsets in that field's text. They sync across devices through a
+   second DeckSync instance (gist file '<deck>_highlights.json'), like the Known / Still learning marks.
+   The deck's main script calls DeckHL.init once, DeckHL.apply(cardId) after every card render and DeckHL.has(cardId)
+   when the "Highlighted" filter is on. */
+(function(){
+'use strict';
+var has=function(o,k){return Object.prototype.hasOwnProperty.call(o,k);};
+var FIELDS={q:'.q',a:'.ans',n:'.note'};
+var store='', hl={}, curId=null, opts=null, bar=null, pending=null, selTimer=null, syncer=null;
+
+function lsGet(k){try{return window.localStorage.getItem(k);}catch(e){return null;}}
+function lsSet(k,v){try{window.localStorage.setItem(k,v);}catch(e){}}
+function norm(list){
+  var out=[];
+  if(!Array.isArray(list))return out;
+  list.forEach(function(h){
+    if(Array.isArray(h)&&FIELDS[h[0]]&&typeof h[1]==='number'&&typeof h[2]==='number'&&h[2]>h[1]&&typeof h[3]==='string')out.push([h[0],h[1],h[2],h[3]]);
+  });
+  return out;
+}
+function load(){
+  hl={};
+  var raw=lsGet(store);if(!raw)return;
+  try{var o=JSON.parse(raw);for(var id in o){if(has(o,id)){var l=norm(o[id]);if(l.length)hl[id]=l;}}}catch(e){}
+}
+function save(){lsSet(store,JSON.stringify(hl));if(syncer)syncer.touch();count();}
+function count(){
+  var n=0;for(var k in hl){if(has(hl,k))n++;}
+  var b=document.getElementById('fHl');
+  if(b)b.textContent=n?'Highlighted ('+n+')':'Highlighted';
+  return n;
+}
+
+/* ----- DOM helpers ----- */
+function card(){return document.getElementById('card');}
+function box(f){var c=card();return c?c.querySelector(FIELDS[f]):null;}
+function fieldOf(node){
+  var el=node&&node.nodeType===3?node.parentNode:node;
+  var c=card();
+  if(!el||!c||!c.contains(el))return null;
+  for(var f in FIELDS){if(has(FIELDS,f)){var b=c.querySelector(FIELDS[f]);if(b&&b.contains(el))return f;}}
+  return null;
+}
+function offset(container,node,off){
+  var r=document.createRange();r.selectNodeContents(container);r.setEnd(node,off);return r.toString().length;
+}
+function unwrap(){
+  var c=card();if(!c)return;
+  var ms=c.querySelectorAll('mark.hl');
+  for(var i=0;i<ms.length;i++){
+    var m=ms[i],p=m.parentNode;
+    while(m.firstChild)p.insertBefore(m.firstChild,m);
+    p.removeChild(m);p.normalize();
+  }
+}
+function wrap(container,s,e,idx){
+  var w=document.createTreeWalker(container,NodeFilter.SHOW_TEXT,null,false),n,pos=0,parts=[];
+  while((n=w.nextNode())){
+    var len=n.nodeValue.length,a=Math.max(s,pos),b=Math.min(e,pos+len);
+    if(b>a)parts.push([n,a-pos,b-pos]);
+    pos+=len;
+  }
+  parts.forEach(function(p){
+    var r=document.createRange();r.setStart(p[0],p[1]);r.setEnd(p[0],p[2]);
+    var m=document.createElement('mark');m.className='hl';m.setAttribute('data-h',String(idx));
+    r.surroundContents(m);
+  });
+}
+function paint(){
+  unwrap();
+  var list=hl[curId];if(!list)return;
+  list.forEach(function(h,i){
+    var c=box(h[0]);if(!c)return;
+    var text=c.textContent,s=h[1],e=h[2];
+    if(text.slice(s,e)!==h[3]){var k=text.indexOf(h[3]);if(k<0)return;s=k;e=k+h[3].length;}
+    wrap(c,s,e,i);
+  });
+}
+
+/* ----- floating bar ----- */
+function mk(tag,attrs,text){var e=document.createElement(tag);for(var k in attrs){if(has(attrs,k))e.setAttribute(k,attrs[k]);}if(text)e.textContent=text;return e;}
+function buildBar(){
+  var st=mk('style');
+  st.textContent='mark.hl{background:#ffe066;color:#18233a;border-radius:3px;padding:0 1px;-webkit-box-decoration-break:clone;box-decoration-break:clone}'+
+  '#hlBar{position:fixed;z-index:60;display:flex;gap:6px;padding:6px;border-radius:12px;background:var(--ink,#18233a);box-shadow:0 4px 18px rgba(0,0,0,.28)}'+
+  '#hlBar[hidden]{display:none}'+
+  '#hlBar button{font:inherit;font-size:.9rem;font-weight:650;min-height:42px;padding:0 14px;border:0;border-radius:8px;background:#ffe066;color:#18233a;cursor:pointer;touch-action:manipulation}'+
+  '#hlBar button.alt{background:transparent;color:var(--surface,#fff);border:1px solid rgba(255,255,255,.45)}'+
+  '#fHl[aria-pressed="true"]{color:var(--surface);background:var(--ink);border-color:var(--ink)}';
+  document.head.appendChild(st);
+  bar=mk('div',{id:'hlBar',hidden:'hidden',role:'toolbar','aria-label':'Highlight'});
+  document.body.appendChild(bar);
+  bar.addEventListener('pointerdown',function(e){e.preventDefault();});  /* keep the text selected while pressing */
+  bar.addEventListener('mousedown',function(e){e.preventDefault();});
+}
+function showBar(rect,buttons){
+  if(!bar)buildBar();
+  bar.textContent='';
+  buttons.forEach(function(b){
+    var el=mk('button',{type:'button','class':b.alt?'alt':''},b.label);
+    el.addEventListener('click',function(e){e.stopPropagation();hideBar();b.run();});
+    bar.appendChild(el);
+  });
+  bar.hidden=false;
+  var w=bar.offsetWidth,h=bar.offsetHeight,vw=window.innerWidth,vh=window.innerHeight;
+  var left=Math.min(Math.max(8,rect.left+rect.width/2-w/2),Math.max(8,vw-w-8));
+  var top=rect.bottom+12;
+  if(top+h>vh-8)top=Math.max(8,rect.top-h-12);
+  bar.style.left=left+'px';bar.style.top=top+'px';
+}
+function hideBar(){if(bar)bar.hidden=true;pending=null;}
+
+/* ----- adding and removing ----- */
+function addHighlight(f,s,e){
+  var c=box(f);if(!c)return;
+  var text=c.textContent;
+  while(s<e&&/\s/.test(text.charAt(s)))s++;
+  while(e>s&&/\s/.test(text.charAt(e-1)))e--;
+  if(e<=s)return;
+  var list=hl[curId]||[],keep=[];
+  list.forEach(function(h){
+    if(h[0]===f&&h[1]<=e&&h[2]>=s){s=Math.min(s,h[1]);e=Math.max(e,h[2]);}else keep.push(h);
+  });
+  keep.push([f,s,e,text.slice(s,e)]);
+  keep.sort(function(x,y){return x[0]<y[0]?-1:x[0]>y[0]?1:x[1]-y[1];});
+  hl[curId]=keep;
+  save();paint();
+  try{window.getSelection().removeAllRanges();}catch(er){}
+}
+function removeHighlight(i){
+  var list=hl[curId];if(!list)return;
+  list.splice(i,1);
+  if(!list.length)delete hl[curId];
+  save();paint();
+}
+function clearCard(){
+  if(!hl[curId])return;
+  delete hl[curId];
+  save();paint();
+}
+
+/* ----- selection → "Highlight" button ----- */
+function onSelection(){
+  clearTimeout(selTimer);
+  selTimer=setTimeout(function(){
+    var sel=window.getSelection();
+    if(!sel||sel.rangeCount===0||sel.isCollapsed||!curId){if(pending)hideBar();return;}
+    var r=sel.getRangeAt(0),f=fieldOf(r.startContainer);
+    if(!f){if(pending)hideBar();return;}
+    var c=box(f),s=offset(c,r.startContainer,r.startOffset),e;
+    e=c.contains(r.endContainer)?offset(c,r.endContainer,r.endOffset):c.textContent.length;
+    if(e<=s){if(pending)hideBar();return;}
+    pending={f:f,s:s,e:e};
+    var rect=r.getBoundingClientRect(),p=pending;
+    showBar(rect,[{label:'Highlight',run:function(){addHighlight(p.f,p.s,p.e);}}]);
+    pending=p;
+  },120);
+}
+document.addEventListener('selectionchange',onSelection);
+
+/* A tap on a highlighted part offers to remove it; selecting text must not flip the card. */
+document.addEventListener('click',function(e){
+  var c=card(),t=e.target;
+  if(!c||!t||!c.contains(t)){if(!(bar&&bar.contains(t)))hideBar();return;}
+  var sel=window.getSelection&&window.getSelection();
+  if(sel&&!sel.isCollapsed&&String(sel).length>0){e.stopImmediatePropagation();return;}
+  var m=t.closest&&t.closest('mark.hl');
+  if(m){
+    e.stopImmediatePropagation();e.preventDefault();
+    var i=+m.getAttribute('data-h'),btns=[{label:'Remove highlight',run:function(){removeHighlight(i);}}];
+    if((hl[curId]||[]).length>1)btns.push({label:'Clear card',alt:true,run:clearCard});
+    showBar(m.getBoundingClientRect(),btns);
+    return;
+  }
+  hideBar();
+},true);
+window.addEventListener('scroll',function(){if(bar&&!bar.hidden)hideBar();},{passive:true});
+window.addEventListener('resize',hideBar);
+
+/* ----- public ----- */
+window.DeckHL={
+  init:function(o){
+    try{
+      opts=o;
+      store=String(o.key).replace(/_progress$/,'')+'_highlights_progress';
+      load();count();
+      var DS=window.DeckSync;
+      if(DS&&DS.create){
+        setTimeout(function(){
+          try{
+            syncer=DS.create();
+            syncer.init({key:store,label:(o.label||'Deck')+' (highlights)',noBackup:true,
+              read:function(){var f={};for(var id in hl){if(has(hl,id))f[id]=JSON.stringify(hl[id]);}return f;},
+              write:function(f){var n={};for(var id in f){if(has(f,id)){try{var l=norm(JSON.parse(f[id]));if(l.length)n[id]=l;}catch(e){}}}hl=n;lsSet(store,JSON.stringify(hl));count();},
+              onRemote:function(){hideBar();if(opts.onRemote)opts.onRemote();}});
+          }catch(e){syncer=null;}
+        },2500);
+      }
+    }catch(e){}
+  },
+  apply:function(id){curId=id;hideBar();try{paint();}catch(e){}},
+  has:function(id){return has(hl,id)&&hl[id].length>0;},
+  count:count
+};
+})();
+</script><!--/deck-hl-->
 <script>
 (function(){
 'use strict';
@@ -496,7 +711,7 @@ var byId={};
 CARDS.forEach(function(c){byId[c.id]=c;});
 var baseOrder=CARDS.map(function(c){return c.id;});
 var order=baseOrder.slice();
-var filters={topics:[],type:'all',status:'all',hi:false,pyq:false};
+var filters={topics:[],type:'all',status:'all',hi:false,pyq:false,hl:false};
 var view=[], pos=0, flipped=false;
 
 function statusOf(id){var s=progress[id];return (s==='known'||s==='learning')?s:'unseen';}
@@ -505,6 +720,7 @@ function matches(c){
   if(filters.type!=='all' && c.type!==filters.type) return false;
   if(filters.hi && c.star!=='hi') return false;
   if(filters.pyq && (c.pyq||'').indexOf('SEBI')<0) return false;
+  if(filters.hl && !(window.DeckHL&&DeckHL.has(c.id))) return false;
   if(filters.status==='notknown'){ if(statusOf(c.id)==='known') return false; }
   else if(filters.status!=='all' && statusOf(c.id)!==filters.status) return false;
   return true;
@@ -562,6 +778,7 @@ function renderCard(){
   el.setAttribute('aria-expanded',flipped?'true':'false');
   el.setAttribute('aria-label','Card '+(pos+1)+' of '+view.length+'. Press Space or Enter to '+(flipped?'hide':'show')+' the answer.');
   el.innerHTML=h;
+  if(window.DeckHL)DeckHL.apply(c.id);
 }
 function renderControls(){
   var has=view.length>0;
@@ -659,7 +876,7 @@ function topicsFor(v){
   return [];
 }
 function savePrefs(){
-  sSet(PREF_KEY,JSON.stringify({topic:topicChoice,type:filters.type,status:filters.status,hi:filters.hi,pyq:filters.pyq}));
+  sSet(PREF_KEY,JSON.stringify({topic:topicChoice,type:filters.type,status:filters.status,hi:filters.hi,pyq:filters.pyq,hl:filters.hl}));
 }
 function syncFilterUI(){
   $('topicSel').value=topicChoice;
@@ -670,6 +887,7 @@ function syncFilterUI(){
   $('statusSel').classList.toggle('on',filters.status!=='all');
   $('fHi').setAttribute('aria-pressed',filters.hi?'true':'false');
   $('fPyq').setAttribute('aria-pressed',filters.pyq?'true':'false');
+  $('fHl').setAttribute('aria-pressed',filters.hl?'true':'false');
 }
 (function loadPrefs(){
   var raw=sGet(PREF_KEY); if(!raw) return;
@@ -678,7 +896,7 @@ function syncFilterUI(){
     if(typeof o.topic==='string' && $('topicSel').querySelector('option[value="'+o.topic.replace(/"/g,'')+'"]')){ topicChoice=o.topic; filters.topics=topicsFor(o.topic); }
     if(['all','fact','trap','concept'].indexOf(o.type)>=0) filters.type=o.type;
     if(['all','unseen','learning','known','notknown'].indexOf(o.status)>=0) filters.status=o.status;
-    filters.hi=o.hi===true; filters.pyq=o.pyq===true;
+    filters.hi=o.hi===true; filters.pyq=o.pyq===true; filters.hl=o.hl===true;
   }catch(e){}
 })();
 function onFilterChange(){
@@ -692,14 +910,15 @@ $('typeSel').addEventListener('change',function(){ filters.type=this.value; onFi
 $('statusSel').addEventListener('change',function(){ filters.status=this.value; onFilterChange(); });
 $('fHi').addEventListener('click',function(){ filters.hi=!filters.hi; onFilterChange(); });
 $('fPyq').addEventListener('click',function(){ filters.pyq=!filters.pyq; onFilterChange(); });
+$('fHl').addEventListener('click',function(){ filters.hl=!filters.hl; onFilterChange(); });
 function clearFilters(){
-  filters={topics:[],type:'all',status:'all',hi:false,pyq:false};
+  filters={topics:[],type:'all',status:'all',hi:false,pyq:false,hl:false};
   topicChoice='all';
   onFilterChange();
 }
 $('fClear').addEventListener('click',clearFilters);
 function renderFilterSummary(){
-  var on=topicChoice!=='all'||filters.type!=='all'||filters.status!=='all'||filters.hi||filters.pyq;
+  var on=topicChoice!=='all'||filters.type!=='all'||filters.status!=='all'||filters.hi||filters.pyq||filters.hl;
   $('fClear').hidden=!on;
 }
 syncFilterUI();
@@ -743,6 +962,7 @@ document.addEventListener('keydown',function(e){
 
 $('sub').textContent='SEBI Grade A 2027 · Paper 2 Costing · Theory, formulas, numericals, SEBI PYQs, Lean. '+CARDS.length+' cards.';
 if(!storageOk) showBanner();
+if(window.DeckHL)DeckHL.init({key:KEY,label:document.title,onRemote:function(){var cur=view.length?view[pos]:null,f=flipped;rebuild(cur);if(f&&view[pos]===cur)flip();}});
 rebuild(null);
 if(window.DeckSync)DeckSync.init({key:KEY,label:document.title,anchor:document.querySelector('.kbd')||$('modal'),onRemote:function(p){var cur=view.length?view[pos]:null,f=flipped;progress=p;rebuild(cur);if(f&&view[pos]===cur)flip();}});
 })();
